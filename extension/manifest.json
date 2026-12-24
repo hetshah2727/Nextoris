@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Nextoris Ball",
+  "version": "0.1.0",
+  "description": "Floats the Nextoris agent ball over the tab you're working in.",
+  "permissions": ["tabs", "storage", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["ball-css.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [{ "resources": ["fonts/inter-tight-latin.woff2"], "matches": ["<all_urls>"] }],
+  "icons": { "128": "icon128.png", "48": "icon48.png" },
+  "action": { "default_title": "Nextoris", "default_icon": { "48": "icon48.png" } }
+}

@@ -1,0 +1,409 @@
+"use client";
+
+import { Check, Mic, MonitorUp, Plus, Puzzle } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { mockActivity, mockProjects, mockTasks } from "@/lib/mock";
+import { resumeMockTask, runMockTask, uid, type MockRunHandlers } from "@/lib/mockAgent";
+import type { ChatItem, Project, Task, TaskStatus, View } from "@/lib/types";
+import { useAgentSession } from "@/lib/useAgentSession";
+import { useVoice } from "@/lib/useVoice";
+import type { OrbState } from "./AgentBall";
+import { AgentDock } from "./AgentDock";
+import { useBallExtension } from "@/lib/useBallExtension";
+import { InstallExtension } from "./InstallExtension";
+import { Plates } from "./Plates";
+import { useWakeWord } from "@/lib/useWakeWord";
+import { playWakeChime } from "@/lib/wakeWord";
+import { Composer } from "./Composer";
+import { ActivityCard, RecentTasks, SpeakCard } from "./HomeCards";
+import { PreviewPanel } from "./PreviewPanel";
+import { Sidebar } from "./Sidebar";
+import { StatusPill } from "./StatusPill";
+import { Thread } from "./Thread";
+import { Toast, type ToastData } from "./Toast";
+
+const USER_NAME = process.env.NEXT_PUBLIC_NEXTORIS_USER_NAME || "there";
+
+function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? "Morning" : h < 17 ? "Afternoon" : "Evening";
+}
+
+/** Greeting with a per-word slide-up reveal inside a mask. */
+function Greeting({ text }: { text: string }) {
+  return (
+    <h1 className="text-center text-display font-semibold text-label tracking-display">
+      {text.split(" ").map((w, i) => (
+        <span key={i}>
+          <span className="nx-mask">
+            <span className="nx-word" style={{ animationDelay: `${250 + i * 70}ms` }}>
+              {w}
+            </span>
+          </span>{" "}
+        </span>
+      ))}
+    </h1>
+  );
+}
+
+/** Picks a project if the message names one ("on the shop…"). */
+function detectProject(text: string, projects: Project[]): Project | undefined {
+  const t = text.toLowerCase();
+  return projects.find((p) => [p.name, ...p.aliases].some((a) => t.includes(a.toLowerCase())));
+}
+
+/** Waveform-style bars for project posters (deterministic per id). */
+function Bars({ seed }: { seed: string }) {
+  const n = [...seed].reduce((a, c) => a + c.charCodeAt(0), 0);
+  return (
+    // fills whatever room the type tag leaves; extra bars are clipped, never the tag
+    <span className="flex min-w-0 flex-1 items-center gap-[2px] overflow-hidden">
+      {Array.from({ length: 64 }, (_, i) => (
+        <span key={i} className="w-1 shrink-0 bg-gray-11" style={{ height: [5, 12, 14, 8, 9, 4][(i * 7 + n) % 6] }} />
+      ))}
+    </span>
+  );
+}
+
+export default function NextorisApp() {
+  const [projects] = useState<Project[]>(mockProjects);
+  const [tasks, setTasks] = useState<Task[]>(mockTasks);
+  const [view, setView] = useState<View>("home");
+  const [projectId, setProjectId] = useState(projects[0].id);
+  const [items, setItems] = useState<ChatItem[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [toast, setToast] = useState<ToastData | null>(null);
+
+  const [flash, setFlash] = useState<"done" | "needs-you" | null>(null);
+  const [lastCommand, setLastCommand] = useState("");
+
+  const cancelRef = useRef<(() => void) | null>(null);
+  const current = useRef<{ taskId: string; prompt: string; project: Project } | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const voiceStartRef = useRef<() => void>(() => {});
+  const ballPresentRef = useRef(false);
+  const [installOpen, setInstallOpen] = useState(false);
+
+  // Shared tab + floating agent ball. Listening starts as soon as a tab is picked.
+  const session = useAgentSession({
+    onReady: () => {
+      voiceStartRef.current();
+      if (!ballPresentRef.current)
+        setToast({
+          variant: "dark",
+          title: "Ball stays in Nextoris",
+          body: "Install the Nextoris Ball extension to float it freely over the tab you share.",
+          action: { label: "Install extension", onClick: () => (setInstallOpen(true), setToast(null)) },
+        });
+    },
+    onError: (msg) => setToast({ variant: "dark", title: "Can't share a tab", body: msg, action: { label: "OK", onClick: () => setToast(null) } }),
+  });
+
+  useEffect(() => () => cancelRef.current?.(), []);
+
+  const project = projects.find((p) => p.id === projectId)!;
+
+  const setTaskStatus = (id: string, status: TaskStatus, summary?: string) =>
+    setTasks((ts) => ts.map((t) => (t.id === id ? { ...t, status, summary: summary ?? t.summary } : t)));
+
+  const handlers = (): MockRunHandlers => ({
+    push: (item) => setItems((xs) => [...xs, item]),
+    update: (id, patch) => setItems((xs) => xs.map((x) => (x.id === id ? ({ ...x, ...patch } as ChatItem) : x))),
+    finish: (summary) => {
+      const c = current.current;
+      if (!c) return;
+      setTaskStatus(c.taskId, "done", summary);
+      setBusy(false);
+      setFlash("done");
+      clearTimeout(flashTimer.current);
+      flashTimer.current = setTimeout(() => setFlash(null), 2400);
+      setToast({
+        variant: "light",
+        title: "Task finished",
+        body: `${c.project.name}: ${c.prompt}`,
+        action: { label: "Review", onClick: () => (setPreviewOpen(true), setToast(null)) },
+      });
+    },
+    needsUser: () => {
+      const c = current.current;
+      if (!c) return;
+      setTaskStatus(c.taskId, "needs-you");
+      setBusy(false);
+      clearTimeout(flashTimer.current);
+      setFlash("needs-you");
+      setToast({
+        variant: "dark",
+        eyebrow: c.project.name,
+        title: "Nextoris needs you",
+        body: "Claude asked something only you can answer. Pick an option in the chat.",
+        action: { label: "Got it", onClick: () => setToast(null) },
+      });
+    },
+  });
+
+  const send = useCallback(
+    async (text: string) => {
+      const target = detectProject(text, projects) ?? project;
+      if (target.id !== projectId) setProjectId(target.id);
+      setView("home");
+      setLastCommand(text);
+      setFlash(null);
+      // while a tab is shared, attach what it shows right now as context
+      const screenshot = session.phase === "on" ? await session.captureFrame() : undefined;
+      const taskId = uid("t");
+      current.current = { taskId, prompt: text, project: target };
+      setTasks((ts) => [{ id: taskId, projectId: target.id, prompt: text, status: "running", createdAt: Date.now() }, ...ts]);
+      setItems((xs) => [...xs, { kind: "user", id: uid("u"), text, screenshot, tabLabel: screenshot ? session.tabLabel : undefined }]);
+      setBusy(true);
+      cancelRef.current?.();
+      cancelRef.current = runMockTask(text, target, handlers());
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [projects, project, projectId, session.phase, session.tabLabel, session.captureFrame],
+  );
+
+  const answer = (questionId: string, option: string) => {
+    setItems((xs) => xs.map((x) => (x.id === questionId && x.kind === "question" ? { ...x, answer: option, answeredBy: "user" } : x)));
+    const c = current.current;
+    if (!c) return;
+    setTaskStatus(c.taskId, "running");
+    setBusy(true);
+    setToast(null);
+    setFlash(null);
+    cancelRef.current = resumeMockTask(c.prompt, c.project, handlers());
+  };
+
+  const newChat = () => {
+    cancelRef.current?.();
+    setItems([]);
+    setBusy(false);
+    setView("home");
+  };
+
+  const voice = useVoice(send);
+  useEffect(() => {
+    voiceStartRef.current = voice.start;
+  }, [voice.start]);
+  const toggleVoice = voice.listening ? voice.stop : voice.start;
+
+  // "Speak": first tap opens the tab picker + agent ball; afterwards it toggles listening.
+  const agentOn = session.phase !== "off";
+  const stopAgent = () => {
+    voice.stop();
+    session.stop();
+  };
+  // With the Nextoris Ball extension the ball floats freely on the shared tab.
+  const ball = useBallExtension(
+    (a) => {
+      if (a === "stop") stopAgent();
+      else if (session.phase === "on") toggleVoice();
+    },
+    (title) => session.setTabLabel(title),
+  );
+  // the extension knows the picked tab by its tag: jump there (once per pick)
+  const { present: extPresent, setSharedTab: tellSharedTab } = ball;
+  useEffect(() => {
+    if (extPresent && session.sharedTab) tellSharedTab(session.sharedTab.id, Date.now() - session.sharedTab.picked < 3000);
+  }, [extPresent, session.sharedTab, tellSharedTab]);
+  const onSpeak = () => (agentOn ? toggleVoice() : session.start());
+
+  // "Hey Nextoris": background listening while a tab is shared (paused while
+  // the mic is already taking a tapped command)
+  const wakeEnabled = session.phase === "on" && voice.supported && !voice.listening;
+  const wake = useWakeWord({ enabled: wakeEnabled, onWake: playWakeChime, onCommand: send });
+  const hearing = voice.listening || wake.active;
+
+  const orbState: OrbState =
+    session.phase === "connecting"
+      ? "connecting"
+      : hearing
+        ? "listening"
+        : busy
+          ? "thinking"
+          : (flash ?? "idle");
+  const orbTranscript = voice.listening ? voice.interim : wake.active ? wake.interim : busy || flash ? lastCommand : "";
+  const idleLabel = wakeEnabled ? "Say “Hey Nextoris”" : undefined;
+  const { present: ballPresent, resync: ballResync, sendState: sendBallState } = ball;
+  useEffect(() => {
+    ballPresentRef.current = ballPresent;
+  }, [ballPresent]);
+  useEffect(() => {
+    if (!ballPresent) return;
+    sendBallState({
+      active: session.phase === "on",
+      state: orbState,
+      transcript: orbTranscript,
+      tabLabel: session.tabLabel,
+      listening: hearing,
+      idleLabel,
+    });
+  }, [ballPresent, ballResync, sendBallState, session.phase, orbState, orbTranscript, session.tabLabel, hearing, idleLabel]);
+
+  const inChat = items.length > 0;
+  const crumb = { home: "Home", projects: "Projects", tasks: "Tasks", settings: "Settings" }[view];
+
+  return (
+    <div className="nx-stage">
+      <Plates />
+
+      <div className="nx-window">
+        <div className="nx-canvas">
+          <Sidebar
+            view={view}
+            onView={setView}
+            previewOpen={previewOpen}
+            onTogglePreview={() => setPreviewOpen((v) => !v)}
+            initials={USER_NAME === "there" ? "ME" : USER_NAME.slice(0, 2).toUpperCase()}
+            logoMode={voice.listening ? "listening" : busy ? "working" : "idle"}
+          />
+
+          <div className="flex min-w-0 flex-1 gap-2 py-2 pr-2">
+            <main className="nx-appcard">
+              <header className="flex h-[66px] shrink-0 items-center gap-2 px-8">
+                <span className="text-note text-foreground">{crumb}</span>
+                {inChat && view === "home" && (
+                  <>
+                    <span className="text-note text-label-3">/</span>
+                    <span className="text-note text-label-3">{project.name}</span>
+                  </>
+                )}
+                <div className="ml-auto flex items-center gap-2">
+                  <button type="button" onClick={onSpeak} className="nx-btn-lime" title={agentOn ? "Talk to the agent" : "Share a tab and talk to Nextoris"}>
+                    {agentOn ? <Mic size={14} strokeWidth={2} /> : <MonitorUp size={14} strokeWidth={2} />}
+                    {!agentOn ? "Speak" : voice.listening ? "Stop" : "Speak"}
+                  </button>
+                  <button type="button" onClick={newChat} className="nx-btn-outline">
+                    <Plus size={14} strokeWidth={2} /> New chat
+                  </button>
+                </div>
+              </header>
+
+              <div className="nx-scroll nx-fade-bottom min-h-0 flex-1 overflow-y-auto px-8 pb-8">
+                {view === "home" &&
+                  (inChat ? (
+                    <Thread items={items} projects={projects} onAnswer={answer} onReview={() => setPreviewOpen(true)} />
+                  ) : (
+                    <div className="mx-auto flex max-w-[1400px] flex-col gap-8">
+                      <Greeting text={`${greeting()}, ${USER_NAME}`} />
+                      <div className="grid gap-6 md:grid-cols-[301fr_356fr]">
+                        <SpeakCard projects={projects} projectId={projectId} onProject={setProjectId} onSpeak={onSpeak} listening={voice.listening} />
+                        <ActivityCard activity={mockActivity} />
+                      </div>
+                      <RecentTasks tasks={tasks} projects={projects} onOpen={(t) => setProjectId(t.projectId)} />
+                    </div>
+                  ))}
+
+                {view === "projects" && (
+                  <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
+                    <h2 className="text-title-3 font-semibold text-label tracking-display">Projects</h2>
+                    <div className="grid gap-x-2 gap-y-4 sm:grid-cols-2 xl:grid-cols-4">
+                      {projects.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => (setProjectId(p.id), setView("home"))}
+                          className="nx-tint group flex flex-col gap-3 rounded-[20px] p-2 text-left"
+                        >
+                          <span className="@container flex aspect-video w-full flex-col justify-between rounded-xl border border-black/10 bg-button-ink px-[15px] pt-[9px] pb-[15px]">
+                            <span className="line-clamp-3 text-[7.4cqw] leading-[1.2] text-white">{p.name}</span>
+                            <span className="flex items-end gap-3">
+                              <Bars seed={p.id} />
+                              <span className="shrink-0 rounded-[3px] bg-gray-11 px-2 py-1 text-[10px] leading-3 font-medium text-white">{p.type}</span>
+                            </span>
+                          </span>
+                          <span className="inline-flex h-[22px] w-fit items-center rounded-full px-2.5 text-micro font-medium text-black" style={{ background: p.color }}>
+                            {p.aliases[0]}
+                          </span>
+                          <span className="truncate text-body font-semibold text-label-2">{p.name}</span>
+                          <span className="-mt-2 truncate text-micro text-label-3">{p.path ?? "Path set on home server"}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {view === "tasks" && (
+                  <div className="mx-auto flex max-w-[1000px] flex-col gap-6">
+                    <h2 className="text-title-3 font-semibold text-label tracking-display">Tasks</h2>
+                    <div className="nx-card flex flex-col gap-1 !px-3 !py-3">
+                      {tasks.map((t) => {
+                        const p = projects.find((x) => x.id === t.projectId);
+                        return (
+                          <div key={t.id} className="nx-tint flex items-center gap-3 rounded-lg px-2 py-1.5">
+                            <span className="h-[37px] w-1 shrink-0 rounded-full" style={{ background: p?.color }} />
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-note font-medium text-label">{t.prompt}</div>
+                              <div className="truncate text-micro text-label-3">{t.summary ?? p?.name}</div>
+                            </div>
+                            <StatusPill status={t.status} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {view === "settings" && (
+                  <div className="mx-auto flex max-w-[760px] flex-col gap-6">
+                    <h2 className="text-title-3 font-semibold text-label tracking-display">Settings</h2>
+                    <div className="nx-card flex items-center gap-4">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-body font-medium text-label">Floating agent ball</div>
+                        <div className="text-note text-label-3">
+                          {ball.present ? "Extension connected: the ball floats over the tab you share." : "Install the browser extension so the ball floats freely over the tab you share."}
+                        </div>
+                      </div>
+                      {ball.present ? (
+                        <span className="inline-flex h-[22px] items-center gap-1 rounded-full bg-tag-green px-2.5 text-micro font-medium text-tag-green-ink">
+                          <Check size={12} strokeWidth={2.6} /> Connected
+                        </span>
+                      ) : (
+                        <button type="button" onClick={() => setInstallOpen(true)} className="nx-btn-lime shrink-0">
+                          <Puzzle size={15} /> Install extension
+                        </button>
+                      )}
+                    </div>
+                    <div className="nx-card text-note text-label-3">Project registry, Claude connection and voice settings come in the next phase.</div>
+                  </div>
+                )}
+              </div>
+
+              {view === "home" && (
+                <div className="px-8 pt-1 pb-6">
+                  <Composer projects={projects} projectId={projectId} onProject={setProjectId} onSend={send} voice={voice} disabled={busy} />
+                </div>
+              )}
+            </main>
+
+            {previewOpen && <PreviewPanel project={project} onClose={() => setPreviewOpen(false)} />}
+          </div>
+        </div>
+
+        {toast && <Toast key={toast.title + toast.body} toast={toast} onClose={() => setToast(null)} />}
+      </div>
+
+      {session.phase !== "off" && (
+        <AgentDock
+          phase={session.phase}
+          state={orbState}
+          transcript={orbTranscript}
+          stream={session.stream}
+          tabLabel={session.tabLabel}
+          listening={hearing}
+          idleLabel={idleLabel}
+          pip={session.pip}
+          canFloat={session.canFloat && !ball.present}
+          onLevel={ball.present ? ball.sendLevel : undefined}
+          onMic={() => session.phase === "on" && toggleVoice()}
+          onFloat={() => void session.float()}
+          onDock={session.dock}
+          onStop={stopAgent}
+          onInstall={ball.present ? undefined : () => setInstallOpen(true)}
+          onGoToTab={ball.present ? ball.focusShared : undefined}
+        />
+      )}
+      {installOpen && <InstallExtension connected={ball.present} onClose={() => setInstallOpen(false)} />}
+    </div>
+  );
+}

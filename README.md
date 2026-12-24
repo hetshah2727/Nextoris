@@ -1,36 +1,36 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Nextoris
 
-## Getting Started
+Voice and chat agent that edits your projects using Claude.
 
-First, run the development server:
+## Setup on the home server
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env.local                                   # fill in your name
+cp nextoris.projects.example.json nextoris.projects.json     # add real project paths
+npm run dev                                                  # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Voice input needs Chrome or Edge, on `localhost` or HTTPS (for remote use: `tailscale serve`).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+For the free-floating agent ball over your other tabs, install the extension in
+[`extension/`](extension/README.md) (Load unpacked, once per browser). Without it,
+the ball floats in a small Picture-in-Picture window instead.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Status
 
-## Learn More
+- [x] Phase 0: UI shell (chat, home cards, preview panel, toasts, voice input), running on a mock agent
+- [x] Speak → share a tab → floating agent ball (extension, or PiP fallback) with screen context on each command
+- [ ] Phase 1: project registry + real Claude Agent SDK runs + git branch per task
+- [ ] Phase 2: Nextoris auto-answers Claude's questions from project context
+- [ ] Phase 3: dev-server management, live preview, click-to-select element
+- [ ] Phase 4: wake word, spoken replies, polish
 
-To learn more about Next.js, take a look at the following resources:
+## Layout
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `src/components/NextorisApp.tsx`: app shell and state
+- `src/components/Thread.tsx`: chat items (messages, progress, questions, results)
+- `src/lib/mockAgent.ts`: fake agent run; replaced by the real one in Phase 1
+- `src/lib/types.ts`: shared types (Project, Task, ChatItem)
+- `src/components/AgentBall.tsx`, `AgentDock.tsx`, `src/lib/useAgentSession.ts`: the agent ball and tab sharing
+- `src/lib/useBallExtension.ts` + `extension/`: the on-page ball drawn by the Chrome extension
