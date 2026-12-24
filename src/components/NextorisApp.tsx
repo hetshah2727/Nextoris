@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Mic, MonitorUp, Plus, Puzzle } from "lucide-react";
+import { ArrowLeft, Check, Mic, MonitorUp, Plus, Puzzle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mockActivity, mockChats, mockProjects, mockTasks } from "@/lib/mock";
 import { resumeMockTask, runMockTask, uid, type MockRunHandlers } from "@/lib/mockAgent";
@@ -195,11 +195,22 @@ export default function NextorisApp() {
     setView("home");
   };
 
+  // where a chat was opened from, so "back" returns there (Tasks page or Home)
+  const [chatFrom, setChatFrom] = useState<View>("home");
   const openChat = (t: Task) => {
+    setChatFrom(view);
     setActiveTaskId(t.id);
     setProjectId(t.projectId);
     setView("home");
   };
+  // leave the open chat; the task keeps running and its chat is kept
+  const closeChat = (to: View = chatFrom) => {
+    setActiveTaskId(null);
+    setChatFrom("home");
+    setView(to);
+  };
+  // any sidebar destination leaves the chat, including Home itself
+  const navigate = (v: View) => (activeTaskId ? closeChat(v) : setView(v));
 
   const voice = useVoice(send);
   useEffect(() => {
@@ -271,7 +282,7 @@ export default function NextorisApp() {
         <div className="nx-canvas">
           <Sidebar
             view={view}
-            onView={setView}
+            onView={navigate}
             previewOpen={previewOpen}
             onTogglePreview={() => setPreviewOpen((v) => !v)}
             initials={USER_NAME === "there" ? "ME" : USER_NAME.slice(0, 2).toUpperCase()}
@@ -281,7 +292,18 @@ export default function NextorisApp() {
           <div className="flex min-w-0 flex-1 gap-2 py-2 pr-2">
             <main className="nx-appcard">
               <header className="flex h-[66px] shrink-0 items-center gap-2 px-8">
-                <span className="text-note text-foreground">{crumb}</span>
+                {inChat && view === "home" ? (
+                  <>
+                    <button type="button" onClick={() => closeChat()} className="nx-back-btn" aria-label={`Back to ${chatFrom === "tasks" ? "Tasks" : "Home"}`} title="Back">
+                      <ArrowLeft size={15} strokeWidth={2} />
+                    </button>
+                    <button type="button" onClick={() => closeChat(chatFrom)} className="text-note text-foreground hover:underline underline-offset-4">
+                      {chatFrom === "tasks" ? "Tasks" : "Home"}
+                    </button>
+                  </>
+                ) : (
+                  <span className="text-note text-foreground">{crumb}</span>
+                )}
                 {inChat && view === "home" && (
                   <>
                     <span className="text-note text-label-3">/</span>
