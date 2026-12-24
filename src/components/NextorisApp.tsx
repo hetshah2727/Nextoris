@@ -2,7 +2,7 @@
 
 import { Check, Mic, MonitorUp, Plus, Puzzle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { mockActivity, mockProjects, mockTasks } from "@/lib/mock";
+import { mockActivity, mockChats, mockProjects, mockTasks } from "@/lib/mock";
 import { resumeMockTask, runMockTask, uid, type MockRunHandlers } from "@/lib/mockAgent";
 import type { ChatItem, Project, Task, TaskStatus, View } from "@/lib/types";
 import { useAgentSession } from "@/lib/useAgentSession";
@@ -15,10 +15,9 @@ import { Plates } from "./Plates";
 import { useWakeWord } from "@/lib/useWakeWord";
 import { playWakeChime } from "@/lib/wakeWord";
 import { Composer } from "./Composer";
-import { ActivityCard, RecentTasks, SpeakCard } from "./HomeCards";
+import { ActivityCard, RecentTasks, SpeakCard, TaskTimeline } from "./HomeCards";
 import { PreviewPanel } from "./PreviewPanel";
 import { Sidebar } from "./Sidebar";
-import { StatusPill } from "./StatusPill";
 import { Thread } from "./Thread";
 import { Toast, type ToastData } from "./Toast";
 
@@ -70,7 +69,12 @@ export default function NextorisApp() {
   const [tasks, setTasks] = useState<Task[]>(mockTasks);
   const [view, setView] = useState<View>("home");
   const [projectId, setProjectId] = useState(projects[0].id);
-  const [items, setItems] = useState<ChatItem[]>([]);
+  // one conversation per task; the thread shows the open task's chat
+  const [chats, setChats] = useState<Record<string, ChatItem[]>>(mockChats);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const items = (activeTaskId && chats[activeTaskId]) || [];
+  const editChat = (taskId: string, fn: (xs: ChatItem[]) => ChatItem[]) =>
+    setChats((c) => ({ ...c, [taskId]: fn(c[taskId] ?? []) }));
   const [busy, setBusy] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [toast, setToast] = useState<ToastData | null>(null);
@@ -107,9 +111,10 @@ export default function NextorisApp() {
   const setTaskStatus = (id: string, status: TaskStatus, summary?: string) =>
     setTasks((ts) => ts.map((t) => (t.id === id ? { ...t, status, summary: summary ?? t.summary } : t)));
 
-  const handlers = (): MockRunHandlers => ({
-    push: (item) => setItems((xs) => [...xs, item]),
-    update: (id, patch) => setItems((xs) => xs.map((x) => (x.id === id ? ({ ...x, ...patch } as ChatItem) : x))),
+  // writes go to the chat of the task that is running, even if another chat is open
+  const handlers = (taskId: string): MockRunHandlers => ({
+    push: (item) => editChat(taskId, (xs) => [...xs, item]),
+    update: (id, patch) => editChat(taskId, (xs) => xs.map((x) => (x.id === id ? ({ ...x, ...patch } as ChatItem) : x))),
     finish: (summary) => {
       const c = current.current;
       if (!c) return;
@@ -144,40 +149,55 @@ export default function NextorisApp() {
 
   const send = useCallback(
     async (text: string) => {
-      const target = detectProject(text, projects) ?? project;
+      // a message inside an open task's chat continues that task, unless it names another project
+      const open = activeTaskId ? tasks.find((t) => t.id === activeTaskId) : undefined;
+      const named = detectProject(text, projects);
+      const cont = open && (!named || named.id === open.projectId) ? open : undefined;
+      const target = cont ? projects.find((p) => p.id === cont.projectId)! : (named ?? project);
       if (target.id !== projectId) setProjectId(target.id);
       setView("home");
       setLastCommand(text);
       setFlash(null);
       // while a tab is shared, attach what it shows right now as context
       const screenshot = session.phase === "on" ? await session.captureFrame() : undefined;
-      const taskId = uid("t");
+      const taskId = cont?.id ?? uid("t");
       current.current = { taskId, prompt: text, project: target };
-      setTasks((ts) => [{ id: taskId, projectId: target.id, prompt: text, status: "running", createdAt: Date.now() }, ...ts]);
-      setItems((xs) => [...xs, { kind: "user", id: uid("u"), text, screenshot, tabLabel: screenshot ? session.tabLabel : undefined }]);
+      if (cont) setTaskStatus(taskId, "running");
+      else setTasks((ts) => [{ id: taskId, projectId: target.id, prompt: text, status: "running", createdAt: Date.now() }, ...ts]);
+      setActiveTaskId(taskId);
+      editChat(taskId, (xs) => [...xs, { kind: "user", id: uid("u"), text, screenshot, tabLabel: screenshot ? session.tabLabel : undefined }]);
       setBusy(true);
       cancelRef.current?.();
-      cancelRef.current = runMockTask(text, target, handlers());
+      cancelRef.current = runMockTask(text, target, handlers(taskId));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [projects, project, projectId, session.phase, session.tabLabel, session.captureFrame],
+    [projects, project, projectId, tasks, activeTaskId, session.phase, session.tabLabel, session.captureFrame],
   );
 
   const answer = (questionId: string, option: string) => {
-    setItems((xs) => xs.map((x) => (x.id === questionId && x.kind === "question" ? { ...x, answer: option, answeredBy: "user" } : x)));
-    const c = current.current;
-    if (!c) return;
-    setTaskStatus(c.taskId, "running");
+    const task = tasks.find((t) => t.id === activeTaskId);
+    const p = task && projects.find((x) => x.id === task.projectId);
+    if (!task || !p) return;
+    editChat(task.id, (xs) => xs.map((x) => (x.id === questionId && x.kind === "question" ? { ...x, answer: option, answeredBy: "user" } : x)));
+    current.current = { taskId: task.id, prompt: task.prompt, project: p };
+    setTaskStatus(task.id, "running");
     setBusy(true);
     setToast(null);
     setFlash(null);
-    cancelRef.current = resumeMockTask(c.prompt, c.project, handlers());
+    cancelRef.current?.();
+    cancelRef.current = resumeMockTask(task.prompt, p, handlers(task.id));
   };
 
   const newChat = () => {
     cancelRef.current?.();
-    setItems([]);
+    setActiveTaskId(null);
     setBusy(false);
+    setView("home");
+  };
+
+  const openChat = (t: Task) => {
+    setActiveTaskId(t.id);
+    setProjectId(t.projectId);
     setView("home");
   };
 
@@ -290,7 +310,7 @@ export default function NextorisApp() {
                         <SpeakCard projects={projects} projectId={projectId} onProject={setProjectId} onSpeak={onSpeak} listening={voice.listening} />
                         <ActivityCard activity={mockActivity} />
                       </div>
-                      <RecentTasks tasks={tasks} projects={projects} onOpen={(t) => setProjectId(t.projectId)} />
+                      <RecentTasks tasks={tasks} projects={projects} onChat={openChat} />
                     </div>
                   ))}
 
@@ -326,20 +346,12 @@ export default function NextorisApp() {
                 {view === "tasks" && (
                   <div className="mx-auto flex max-w-[1000px] flex-col gap-6">
                     <h2 className="text-title-3 font-semibold text-label tracking-display">Tasks</h2>
-                    <div className="nx-card flex flex-col gap-1 !px-3 !py-3">
-                      {tasks.map((t) => {
-                        const p = projects.find((x) => x.id === t.projectId);
-                        return (
-                          <div key={t.id} className="nx-tint flex items-center gap-3 rounded-lg px-2 py-1.5">
-                            <span className="h-[37px] w-1 shrink-0 rounded-full" style={{ background: p?.color }} />
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate text-note font-medium text-label">{t.prompt}</div>
-                              <div className="truncate text-micro text-label-3">{t.summary ?? p?.name}</div>
-                            </div>
-                            <StatusPill status={t.status} />
-                          </div>
-                        );
-                      })}
+                    <div className="nx-card">
+                      {tasks.length === 0 ? (
+                        <p className="text-note text-label-3">No tasks yet.</p>
+                      ) : (
+                        <TaskTimeline tasks={tasks} projects={projects} onChat={openChat} />
+                      )}
                     </div>
                   </div>
                 )}

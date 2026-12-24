@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, MessageCircle } from "lucide-react";
 import clsx from "clsx";
 import { useId } from "react";
 import type { Project, Task } from "@/lib/types";
@@ -154,56 +154,64 @@ function hhmm(ts: number) {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-export function RecentTasks({ tasks, projects, onOpen }: { tasks: Task[]; projects: Project[]; onOpen?: (t: Task) => void }) {
+/** Tasks grouped by day: big date on the left, that day's tasks on the right. */
+export function TaskTimeline({ tasks, projects, onChat }: { tasks: Task[]; projects: Project[]; onChat?: (t: Task) => void }) {
   const todayKey = new Date().toDateString();
   const groups = new Map<string, Task[]>();
-  for (const t of tasks.slice(0, 8)) {
+  for (const t of [...tasks].sort((a, b) => b.createdAt - a.createdAt)) {
     const k = new Date(t.createdAt).toDateString();
     groups.set(k, [...(groups.get(k) ?? []), t]);
   }
 
   return (
+    <div className="flex flex-col">
+      {[...groups.entries()].map(([key, list], gi) => {
+        const d = new Date(key);
+        return (
+          <div key={key} className={clsx("flex gap-3", gi > 0 ? "nx-dashed-sep py-3" : "pb-3")}>
+            <div className="flex w-[137px] shrink-0 items-start gap-3">
+              <span className="w-11 text-display font-semibold text-label tracking-display">{d.getDate()}</span>
+              <span className="pt-[3px] text-micro">
+                <span className="block font-medium text-label">{MONTHS[d.getMonth()]}</span>
+                <span className="block text-label-3">{key === todayKey ? "Today" : WEEKDAYS[d.getDay()]}</span>
+              </span>
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              {list.map((t) => {
+                const p = projects.find((x) => x.id === t.projectId);
+                return (
+                  <div key={t.id} className="nx-tint -mx-1.5 flex min-w-0 items-center gap-3 rounded-lg px-1.5 py-0.5">
+                    <span className="h-[37px] w-1 shrink-0 rounded-full" style={{ background: p?.color }} />
+                    <span className="min-w-0 flex-1">
+                      <span className="line-clamp-1 text-note font-medium text-label">{t.prompt}</span>
+                      <span className="block truncate text-micro text-label-3">
+                        {p?.name} · {hhmm(t.createdAt)}
+                        {t.summary && ` · ${t.summary}`}
+                      </span>
+                    </span>
+                    <StatusPill status={t.status} />
+                    {onChat && (
+                      <button type="button" onClick={() => onChat(t)} className="nx-chat-btn" aria-label={`Open chat: ${t.prompt}`} title="Open chat">
+                        <MessageCircle size={15} strokeWidth={2} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function RecentTasks({ tasks, projects, onChat }: { tasks: Task[]; projects: Project[]; onChat?: (t: Task) => void }) {
+  return (
     <div className="nx-card flex flex-col gap-5">
       <p className="text-note text-label-2">Recent tasks</p>
       {tasks.length === 0 && <p className="text-note text-label-3">Nothing yet. Say something to get started.</p>}
-      <div className="flex flex-col">
-        {[...groups.entries()].map(([key, list], gi) => {
-          const d = new Date(key);
-          return (
-            <div key={key} className={clsx("flex gap-3", gi > 0 ? "nx-dashed-sep py-3" : "pb-3")}>
-              <div className="flex w-[137px] shrink-0 items-start gap-3">
-                <span className="w-11 text-display font-semibold text-label tracking-display">{d.getDate()}</span>
-                <span className="pt-[3px] text-micro">
-                  <span className="block font-medium text-label">{MONTHS[d.getMonth()]}</span>
-                  <span className="block text-label-3">{key === todayKey ? "Today" : WEEKDAYS[d.getDay()]}</span>
-                </span>
-              </div>
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                {list.map((t) => {
-                  const p = projects.find((x) => x.id === t.projectId);
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => onOpen?.(t)}
-                      className="nx-tint -mx-1.5 flex min-w-0 items-center gap-3 rounded-lg px-1.5 py-0.5 text-left"
-                    >
-                      <span className="h-[37px] w-1 shrink-0 rounded-full" style={{ background: p?.color }} />
-                      <span className="min-w-0 flex-1">
-                        <span className="line-clamp-1 text-note font-medium text-label">{t.prompt}</span>
-                        <span className="block truncate text-micro text-label-3">
-                          {p?.name} · {hhmm(t.createdAt)}
-                        </span>
-                      </span>
-                      <StatusPill status={t.status} />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      <TaskTimeline tasks={[...tasks].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8)} projects={projects} onChat={onChat} />
     </div>
   );
 }

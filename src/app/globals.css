@@ -104,58 +104,38 @@ body {
   inset: 14px;
   pointer-events: none;
 }
-/* the blocks, softly blurred */
+/* the blocks, softly blurred so overlaps melt into each other */
 .nx-plates-soft {
   position: absolute;
   inset: 0;
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  grid-template-rows: 1fr 1fr;
-  filter: blur(7px) saturate(1.05);
+  overflow: hidden;
+  border-radius: 22px;
+  filter: blur(9px) saturate(1.1);
+  /* slowly turning colour wash underneath, so a gap between blocks is never grey */
+  background:
+    radial-gradient(closest-side, var(--color-page) 55%, transparent),
+    conic-gradient(from var(--nx-wash), #c4f041, #fa8e66, #f3bd77, #aac2aa, #bce6fa, #c4f041);
+  opacity: 0.95;
+  animation: nx-plates-in 0.9s var(--ease-site) both, nx-wash 40s linear infinite;
 }
-/* slot = grid position + entrance + mouse lean; plate = colour + endless drift */
-.nx-plate-slot {
-  --mx: 0px;
-  --my: 0px;
-  --mk: 0;
-  position: relative;
-  translate: var(--mx) var(--my);
-  scale: calc(1 + var(--mk) * 0.035);
-  transition: translate 0.9s var(--ease-out-expo), scale 0.9s var(--ease-out-expo);
-  animation: nx-plate-in 0.6s var(--ease-site) both;
+@property --nx-wash {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
 }
+@keyframes nx-wash { to { --nx-wash: -360deg; } }
+/* position, tilt, size and colour are driven from Plates.tsx every frame */
 .nx-plate {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
   border-radius: 22px;
-  filter: brightness(calc(1 + var(--mk) * 0.08));
-  transition: background-color 2.4s var(--ease-io), filter 0.6s var(--ease-std);
-  animation: nx-drift-a 19s var(--ease-io) infinite alternate;
+  opacity: 0.92;
+  will-change: transform;
+  transition: background-color 2.4s var(--ease-io);
 }
-.nx-plate-slot:nth-child(1) { grid-column: 1 / span 2; animation-delay: 0ms; }
-.nx-plate-slot:nth-child(2) { grid-column: 3 / span 2; animation-delay: 50ms; }
-.nx-plate-slot:nth-child(3) { grid-column: 5 / span 2; animation-delay: 100ms; }
-.nx-plate-slot:nth-child(4) { grid-column: 1 / span 3; animation-delay: 150ms; }
-.nx-plate-slot:nth-child(5) { grid-column: 4 / span 3; animation-delay: 200ms; }
-/* every block drifts on its own clock, so the layout never repeats in step */
-.nx-plate-slot:nth-child(2) .nx-plate { animation: nx-drift-b 23s var(--ease-io) -6s infinite alternate; }
-.nx-plate-slot:nth-child(3) .nx-plate { animation: nx-drift-a 21s var(--ease-io) -11s infinite alternate-reverse; }
-.nx-plate-slot:nth-child(4) .nx-plate { animation: nx-drift-b 26s var(--ease-io) -3s infinite alternate-reverse; }
-.nx-plate-slot:nth-child(5) .nx-plate { animation: nx-drift-a 24s var(--ease-io) -15s infinite alternate; }
-@keyframes nx-drift-a {
-  0% { transform: translate(0, 0) rotate(0deg) scale(1); }
-  33% { transform: translate(1.6%, -2.4%) rotate(1.4deg) scale(1.03); }
-  66% { transform: translate(-1.8%, 1.2%) rotate(-1.2deg) scale(0.99); }
-  100% { transform: translate(1%, 2%) rotate(0.8deg) scale(1.02); }
-}
-@keyframes nx-drift-b {
-  0% { transform: translate(0, 0) rotate(0deg) scale(1); }
-  40% { transform: translate(-2%, 1.8%) rotate(-1.6deg) scale(1.025); }
-  75% { transform: translate(1.4%, -1.6%) rotate(1deg) scale(1); }
-  100% { transform: translate(-0.8%, -2.2%) rotate(-0.6deg) scale(1.03); }
-}
-@keyframes nx-plate-in {
-  from { opacity: 0; transform: translateY(24px); }
+@keyframes nx-plates-in {
+  from { opacity: 0; transform: scale(1.03); }
 }
 /* film grain over the colour (not blurred) */
 .nx-noise {
@@ -172,9 +152,10 @@ body {
   padding: 12px;
   border: 1px solid rgb(255 255 255 / 0.75);
   border-radius: 30px;
-  background: rgb(255 255 255 / 0.55);
+  background: rgb(255 255 255 / 0.4);
   box-shadow: 0 40px 90px -40px rgb(0 0 0 / 0.35);
-  backdrop-filter: blur(24px);
+  backdrop-filter: blur(40px) saturate(1.8);
+  -webkit-backdrop-filter: blur(40px) saturate(1.8);
   animation: nx-window-in 0.8s var(--ease-site) 0.1s both;
 }
 @keyframes nx-window-in {
@@ -185,7 +166,8 @@ body {
   height: 100%;
   overflow: hidden;
   border-radius: 18px;
-  background: var(--color-surface-3);
+  /* frosted "water glass": white tint, the colour behind glows through */
+  background: rgb(240 240 240 / 0.62);
 }
 .nx-appcard {
   display: flex;
@@ -193,9 +175,10 @@ body {
   min-width: 0;
   flex: 1;
   overflow: hidden;
-  border: 1px solid var(--color-hairline);
+  border: 1px solid rgb(255 255 255 / 0.8);
   border-radius: 16px;
-  background: var(--color-surface-2);
+  background: rgb(250 250 250 / 0.72);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 1px 2px rgb(0 0 0 / 0.03);
 }
 
 /* ───────── Sidebar ───────── */
@@ -334,11 +317,29 @@ body {
 /* ───────── Cards ───────── */
 .nx-card {
   position: relative;
-  border: 1px solid var(--color-hairline);
+  border: 1px solid rgb(255 255 255 / 0.9);
   border-radius: 16px;
-  background: var(--color-surface);
+  background: rgb(255 255 255 / 0.78);
   padding: 16px 20px;
 }
+
+/* round "open chat" icon at the end of a task row */
+.nx-chat-btn {
+  display: inline-flex;
+  height: 30px;
+  width: 30px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--color-hairline);
+  background: rgb(255 255 255 / 0.7);
+  color: var(--color-label-2);
+  transition: background-color 0.15s var(--ease-std), color 0.15s var(--ease-std), border-color 0.15s var(--ease-std), scale 0.15s var(--ease-std);
+}
+.nx-chat-btn:hover { background: var(--color-lime); border-color: var(--color-lime); color: var(--color-button-ink); }
+.nx-chat-btn:active { scale: 0.92; }
+.nx-chat-btn:focus-visible { outline: none; box-shadow: 0 0 0 1px #fff, 0 0 0 3px var(--color-ink); }
 
 /* lime "Start" blob */
 .nx-start {
@@ -573,12 +574,22 @@ body {
    different speeds, so the colours swirl rather than just rotate.
    --field-speed sets the tempo: calm at rest, quick when listening or working. */
 .nx-field {
-  --field-speed: 16s;
+  --field-speed: 4s;
   position: absolute;
   inset: -35%;
   background: #e4f49a;
   filter: blur(var(--field-blur, 5px)) saturate(calc(1 + var(--lvl, 0) * 0.6));
   pointer-events: none;
+  /* the base glides to a new brand tint every 0.2s */
+  animation: nx-field-tint 1.2s linear infinite;
+}
+@keyframes nx-field-tint {
+  0%, 100% { background-color: #e4f49a; }
+  17% { background-color: #fcc3a6; }
+  33% { background-color: #c8ebfb; }
+  50% { background-color: #f7d6a3; }
+  67% { background-color: #cfe0cf; }
+  83% { background-color: #f0f9b8; }
 }
 .nx-field::before,
 .nx-field::after {
@@ -602,7 +613,13 @@ body {
     radial-gradient(18% 18% at 60% 30%, #dff760, transparent 75%);
   opacity: 0.8;
   animation: nx-field-spin calc(var(--field-speed) * 1.45) linear infinite reverse,
-    nx-field-breathe calc(var(--field-speed) * 0.4) ease-in-out infinite alternate;
+    nx-field-breathe calc(var(--field-speed) * 0.4) ease-in-out infinite alternate,
+    nx-field-swap 0.6s ease-in-out infinite alternate;
+}
+/* the second layer fades in and out, so the leading colour keeps changing */
+@keyframes nx-field-swap {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
 }
 @keyframes nx-field-spin { to { rotate: 360deg; } }
 @keyframes nx-field-breathe { to { scale: 1.22; translate: 4% -3%; } }
@@ -620,8 +637,8 @@ body {
   box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.06);
 }
 .nx-mark > svg { position: relative; width: 100%; height: 100%; }
-.nx-mark.is-listening .nx-field { --field-speed: 4s; }
-.nx-mark.is-working .nx-field { --field-speed: 2.4s; }
+.nx-mark.is-listening .nx-field { --field-speed: 2.4s; }
+.nx-mark.is-working .nx-field { --field-speed: 1.5s; }
 .nx-mark.is-listening,
 .nx-mark.is-working { animation: nx-mark-pulse 1.6s ease-in-out infinite; }
 @keyframes nx-mark-pulse {
@@ -966,7 +983,7 @@ body {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgb(240 240 240 / 0.55);
+  background: rgb(240 240 240 / 0.62);
   backdrop-filter: blur(6px);
   animation: nx-fade-in 0.25s var(--ease-std) both;
 }
