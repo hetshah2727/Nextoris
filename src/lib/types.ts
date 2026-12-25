@@ -23,6 +23,10 @@ export interface Task {
   status: TaskStatus;
   createdAt: number;
   summary?: string;
+  /** Server only: the git branch holding this task's changes. */
+  branch?: string;
+  /** Server only: set once the result was merged or undone. */
+  outcome?: "merged" | "undone";
 }
 
 export type ChatItem =

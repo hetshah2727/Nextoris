@@ -11,6 +11,10 @@ interface Props {
   projects: Project[];
   onAnswer: (questionId: string, option: string) => void;
   onReview: () => void;
+  onMerge?: () => void;
+  onUndo?: () => void;
+  /** Once merged or undone, the result card shows that instead of the buttons. */
+  outcome?: "merged" | "undone";
 }
 
 function NxAvatar() {
@@ -19,7 +23,7 @@ function NxAvatar() {
   );
 }
 
-export function Thread({ items, projects, onAnswer, onReview }: Props) {
+export function Thread({ items, projects, onAnswer, onReview, onMerge, onUndo, outcome }: Props) {
   const end = useRef<HTMLDivElement>(null);
   // braces matter: scrollIntoView returns a Promise in newer browsers, and an
   // effect must not return anything except a cleanup function
@@ -120,17 +124,21 @@ export function Thread({ items, projects, onAnswer, onReview }: Props) {
                     </li>
                   ))}
                 </ul>
-                <div className="flex gap-2">
-                  <button type="button" onClick={onReview} className="nx-btn-lime">
-                    Review
-                  </button>
-                  <button type="button" className="nx-btn-outline">
-                    Merge
-                  </button>
-                  <button type="button" className="nx-btn-outline">
-                    <Undo2 size={14} /> Undo
-                  </button>
-                </div>
+                {outcome ? (
+                  <p className="text-note text-label-3">{outcome === "merged" ? "Merged." : "Undone: these changes were thrown away."}</p>
+                ) : (
+                  <div className="flex gap-2">
+                    <button type="button" onClick={onReview} className="nx-btn-lime">
+                      Review
+                    </button>
+                    <button type="button" onClick={onMerge} className="nx-btn-outline">
+                      Merge
+                    </button>
+                    <button type="button" onClick={onUndo} className="nx-btn-outline">
+                      <Undo2 size={14} /> Undo
+                    </button>
+                  </div>
+                )}
               </div>
             );
           }

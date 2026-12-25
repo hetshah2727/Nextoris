@@ -43,3 +43,7 @@ next-env.d.ts
 
 # nextoris: real project paths stay local
 nextoris.projects.json
+
+# rust server
+/server/target/
+/server/data/

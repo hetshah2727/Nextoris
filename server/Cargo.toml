@@ -1,0 +1,34 @@
+[package]
+name = "nextoris-server"
+version = "0.1.0"
+edition = "2021"
+description = "Nextoris backend: task queue, chat history, git branches and Claude Code runs for the projects on this server."
+publish = false
+
+[features]
+default = ["http-providers"]
+# The HTTP adapters for your own reply / voice / prompt APIs. Turn off with
+# `--no-default-features` to build without any outbound HTTP (mock providers only).
+http-providers = ["dep:reqwest"]
+
+[dependencies]
+anyhow = "1"
+async-trait = "0.1"
+axum = { version = "0.8", features = ["ws", "macros"] }
+base64 = "0.22"
+bytes = "1"
+dotenvy = "0.15"
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+tower-http = { version = "0.6", features = ["cors", "trace", "limit"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4"] }
+
+[profile.release]
+strip = true
+lto = "thin"

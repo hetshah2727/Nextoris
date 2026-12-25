@@ -1,8 +1,9 @@
 "use client";
 
-import { ArrowLeft, Check, Mic, MonitorUp, Plus, Puzzle } from "lucide-react";
+import { ArrowLeft, Check, Mic, MonitorUp, Plus, Puzzle, Square } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mockActivity, mockChats, mockProjects, mockTasks } from "@/lib/mock";
+import { backend, backendEnabled, type ServerEvent } from "@/lib/backend";
 import { resumeMockTask, runMockTask, uid, type MockRunHandlers } from "@/lib/mockAgent";
 import type { ChatItem, Project, Task, TaskStatus, View } from "@/lib/types";
 import { useAgentSession } from "@/lib/useAgentSession";
@@ -64,13 +65,17 @@ function Bars({ seed }: { seed: string }) {
   );
 }
 
+/** Shown while the server's project list loads, or if it is empty. */
+const NO_PROJECT: Project = { id: "", name: "No project", aliases: [], type: "frontend", color: "var(--color-gray-8)" };
+
 export default function NextorisApp() {
-  const [projects] = useState<Project[]>(mockProjects);
-  const [tasks, setTasks] = useState<Task[]>(mockTasks);
+  // with a server (NEXT_PUBLIC_NEXTORIS_API) everything comes from it; otherwise mock data
+  const [projects, setProjects] = useState<Project[]>(backendEnabled ? [] : mockProjects);
+  const [tasks, setTasks] = useState<Task[]>(backendEnabled ? [] : mockTasks);
   const [view, setView] = useState<View>("home");
-  const [projectId, setProjectId] = useState(projects[0].id);
+  const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
   // one conversation per task; the thread shows the open task's chat
-  const [chats, setChats] = useState<Record<string, ChatItem[]>>(mockChats);
+  const [chats, setChats] = useState<Record<string, ChatItem[]>>(backendEnabled ? {} : mockChats);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const items = (activeTaskId && chats[activeTaskId]) || [];
   const editChat = (taskId: string, fn: (xs: ChatItem[]) => ChatItem[]) =>
@@ -106,7 +111,63 @@ export default function NextorisApp() {
 
   useEffect(() => () => cancelRef.current?.(), []);
 
-  const project = projects.find((p) => p.id === projectId)!;
+  const project = projects.find((p) => p.id === projectId) ?? projects[0] ?? NO_PROJECT;
+  const activeTask = activeTaskId ? tasks.find((t) => t.id === activeTaskId) : undefined;
+  // with the server, several projects can work at once: only the open chat's task blocks the composer
+  const working = backendEnabled ? tasks.some((t) => t.status === "running") : busy;
+  const composerBusy = backendEnabled ? activeTask?.status === "running" : busy;
+
+  const showError = (title: string, e: unknown) =>
+    setToast({ variant: "dark", title, body: e instanceof Error ? e.message : String(e), action: { label: "OK", onClick: () => setToast(null) } });
+
+  // ── server mode: load, then follow live events ──
+  const tasksRef = useRef(tasks);
+  useEffect(() => {
+    tasksRef.current = tasks;
+  }, [tasks]);
+  const notifyRef = useRef<(t: Task) => void>(() => {});
+  const activeRef = useRef(activeTaskId);
+  useEffect(() => {
+    activeRef.current = activeTaskId;
+  }, [activeTaskId]);
+
+  useEffect(() => {
+    if (!backendEnabled) return;
+    const load = async () => {
+      try {
+        const [ps, ts] = await Promise.all([backend.projects(), backend.tasks()]);
+        setProjects(ps);
+        setProjectId((id) => (ps.some((p) => p.id === id) ? id : (ps[0]?.id ?? "")));
+        setTasks(ts);
+        const open = activeRef.current;
+        if (open) {
+          const { items } = await backend.task(open);
+          setChats((c) => ({ ...c, [open]: items }));
+        }
+      } catch (e) {
+        showError("Can't reach the Nextoris server", e);
+      }
+    };
+    void load();
+
+    const onEvent = (e: ServerEvent) => {
+      if (e.type === "resync") return void load();
+      if (e.type === "item") {
+        setChats((c) => {
+          const xs = c[e.taskId] ?? [];
+          const i = xs.findIndex((x) => x.id === e.item.id);
+          return { ...c, [e.taskId]: i < 0 ? [...xs, e.item] : xs.map((x, j) => (j === i ? e.item : x)) };
+        });
+        return;
+      }
+      const t = e.task;
+      const prev = tasksRef.current.find((x) => x.id === t.id);
+      setTasks((ts) => (ts.some((x) => x.id === t.id) ? ts.map((x) => (x.id === t.id ? t : x)) : [t, ...ts]));
+      if (prev?.status === "running" && t.status !== "running") notifyRef.current(t);
+    };
+    return backend.subscribe(onEvent);
+  }, []);
+
 
   const setTaskStatus = (id: string, status: TaskStatus, summary?: string) =>
     setTasks((ts) => ts.map((t) => (t.id === id ? { ...t, status, summary: summary ?? t.summary } : t)));
@@ -160,6 +221,22 @@ export default function NextorisApp() {
       setFlash(null);
       // while a tab is shared, attach what it shows right now as context
       const screenshot = session.phase === "on" ? await session.captureFrame() : undefined;
+      if (backendEnabled) {
+        try {
+          const t = await backend.send({
+            text,
+            projectId: target.id || undefined,
+            taskId: cont?.id,
+            screenshot,
+            tabLabel: screenshot ? session.tabLabel : undefined,
+          });
+          setTasks((ts) => (ts.some((x) => x.id === t.id) ? ts.map((x) => (x.id === t.id ? t : x)) : [t, ...ts]));
+          setActiveTaskId(t.id);
+        } catch (e) {
+          showError("Couldn't start that", e);
+        }
+        return;
+      }
       const taskId = cont?.id ?? uid("t");
       current.current = { taskId, prompt: text, project: target };
       if (cont) setTaskStatus(taskId, "running");
@@ -175,6 +252,13 @@ export default function NextorisApp() {
   );
 
   const answer = (questionId: string, option: string) => {
+    if (backendEnabled) {
+      if (!activeTaskId) return;
+      setToast(null);
+      setFlash(null);
+      backend.answer(activeTaskId, questionId, option).catch((e) => showError("Couldn't send the answer", e));
+      return;
+    }
     const task = tasks.find((t) => t.id === activeTaskId);
     const p = task && projects.find((x) => x.id === task.projectId);
     if (!task || !p) return;
@@ -189,10 +273,28 @@ export default function NextorisApp() {
   };
 
   const newChat = () => {
-    cancelRef.current?.();
+    // server tasks keep running in the background; only the mock run is tied to the view
+    if (!backendEnabled) {
+      cancelRef.current?.();
+      setBusy(false);
+    }
     setActiveTaskId(null);
-    setBusy(false);
     setView("home");
+  };
+
+  // Merge / Undo on the result card, Stop in the header
+  const review = (action: "merge" | "undo") => {
+    if (!activeTaskId) return;
+    if (!backendEnabled) {
+      setToast({ variant: "dark", title: "Demo mode", body: "Connect the Nextoris server to merge or undo real changes.", action: { label: "OK", onClick: () => setToast(null) } });
+      return;
+    }
+    backend[action](activeTaskId)
+      .then((t) => setTasks((ts) => ts.map((x) => (x.id === t.id ? t : x))))
+      .catch((e) => showError(action === "merge" ? "Couldn't merge" : "Couldn't undo", e));
+  };
+  const stopTask = () => {
+    if (activeTaskId) backend.cancel(activeTaskId).catch((e) => showError("Couldn't stop it", e));
   };
 
   // where a chat was opened from, so "back" returns there (Tasks page or Home)
@@ -202,7 +304,52 @@ export default function NextorisApp() {
     setActiveTaskId(t.id);
     setProjectId(t.projectId);
     setView("home");
+    if (backendEnabled)
+      backend
+        .task(t.id)
+        .then(({ items }) => setChats((c) => ({ ...c, [t.id]: items })))
+        .catch((e) => showError("Couldn't load that chat", e));
   };
+  const openChatRef = useRef(openChat);
+  useEffect(() => {
+    openChatRef.current = openChat;
+  });
+
+  // toast + ball flash when a server task stops running
+  const notifyFinished = (t: Task) => {
+    const p = projects.find((x) => x.id === t.projectId);
+    clearTimeout(flashTimer.current);
+    if (t.status === "done") {
+      setFlash("done");
+      flashTimer.current = setTimeout(() => setFlash(null), 2400);
+      setToast({
+        variant: "light",
+        title: "Task finished",
+        body: `${p?.name ?? "Project"}: ${t.summary ?? t.prompt}`,
+        action: { label: "Open", onClick: () => (openChatRef.current(t), setToast(null)) },
+      });
+    } else if (t.status === "needs-you") {
+      setFlash("needs-you");
+      setToast({
+        variant: "dark",
+        eyebrow: p?.name,
+        title: "Nextoris needs you",
+        body: "Claude asked something only you can answer. Pick an option in the chat.",
+        action: { label: "Open", onClick: () => (openChatRef.current(t), setToast(null)) },
+      });
+    } else if (t.status === "failed") {
+      setToast({
+        variant: "dark",
+        eyebrow: p?.name,
+        title: "Task stopped",
+        body: t.summary ?? t.prompt,
+        action: { label: "Open", onClick: () => (openChatRef.current(t), setToast(null)) },
+      });
+    }
+  };
+  useEffect(() => {
+    notifyRef.current = notifyFinished;
+  });
   // leave the open chat; the task keeps running and its chat is kept
   const closeChat = (to: View = chatFrom) => {
     setActiveTaskId(null);
@@ -250,10 +397,10 @@ export default function NextorisApp() {
       ? "connecting"
       : hearing
         ? "listening"
-        : busy
+        : working
           ? "thinking"
           : (flash ?? "idle");
-  const orbTranscript = voice.listening ? voice.interim : wake.active ? wake.interim : busy || flash ? lastCommand : "";
+  const orbTranscript = voice.listening ? voice.interim : wake.active ? wake.interim : working || flash ? lastCommand : "";
   const idleLabel = wakeEnabled ? "Say “Hey Nextoris”" : undefined;
   const { present: ballPresent, resync: ballResync, sendState: sendBallState } = ball;
   useEffect(() => {
@@ -286,7 +433,7 @@ export default function NextorisApp() {
             previewOpen={previewOpen}
             onTogglePreview={() => setPreviewOpen((v) => !v)}
             initials={USER_NAME === "there" ? "ME" : USER_NAME.slice(0, 2).toUpperCase()}
-            logoMode={voice.listening ? "listening" : busy ? "working" : "idle"}
+            logoMode={voice.listening ? "listening" : working ? "working" : "idle"}
           />
 
           <div className="flex min-w-0 flex-1 gap-2 py-2 pr-2">
@@ -311,6 +458,11 @@ export default function NextorisApp() {
                   </>
                 )}
                 <div className="ml-auto flex items-center gap-2">
+                  {backendEnabled && inChat && view === "home" && activeTask?.status === "running" && (
+                    <button type="button" onClick={stopTask} className="nx-btn-outline" title="Stop Claude on this task">
+                      <Square size={12} strokeWidth={2.4} /> Stop
+                    </button>
+                  )}
                   <button type="button" onClick={onSpeak} className="nx-btn-lime" title={agentOn ? "Talk to the agent" : "Share a tab and talk to Nextoris"}>
                     {agentOn ? <Mic size={14} strokeWidth={2} /> : <MonitorUp size={14} strokeWidth={2} />}
                     {!agentOn ? "Speak" : voice.listening ? "Stop" : "Speak"}
@@ -324,7 +476,15 @@ export default function NextorisApp() {
               <div className="nx-scroll nx-fade-bottom min-h-0 flex-1 overflow-y-auto px-8 pb-8">
                 {view === "home" &&
                   (inChat ? (
-                    <Thread items={items} projects={projects} onAnswer={answer} onReview={() => setPreviewOpen(true)} />
+                    <Thread
+                      items={items}
+                      projects={projects}
+                      onAnswer={answer}
+                      onReview={() => setPreviewOpen(true)}
+                      onMerge={() => review("merge")}
+                      onUndo={() => review("undo")}
+                      outcome={activeTask?.outcome}
+                    />
                   ) : (
                     <div className="mx-auto flex max-w-[1400px] flex-col gap-8">
                       <Greeting text={`${greeting()}, ${USER_NAME}`} />
@@ -405,7 +565,7 @@ export default function NextorisApp() {
 
               {view === "home" && (
                 <div className="px-8 pt-1 pb-6">
-                  <Composer projects={projects} projectId={projectId} onProject={setProjectId} onSend={send} voice={voice} disabled={busy} />
+                  <Composer projects={projects} projectId={projectId} onProject={setProjectId} onSend={send} voice={voice} disabled={composerBusy} />
                 </div>
               )}
             </main>
