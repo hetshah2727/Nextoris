@@ -184,7 +184,9 @@ export default function NextorisApp() {
           taskId: cont?.id,
           screenshot,
           tabLabel: screenshot ? session.tabLabel : undefined,
+          pageUrl: session.pageUrl || undefined,
         });
+        setProjectId(t.projectId);
         setTasks((ts) => (ts.some((x) => x.id === t.id) ? ts.map((x) => (x.id === t.id ? t : x)) : [t, ...ts]));
         setActiveTaskId(t.id);
       } catch (e) {
@@ -192,7 +194,7 @@ export default function NextorisApp() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [projects, project, projectId, tasks, activeTaskId, session.phase, session.tabLabel, session.captureFrame],
+    [projects, project, projectId, tasks, activeTaskId, session.phase, session.tabLabel, session.pageUrl, session.captureFrame],
   );
 
   const answer = (questionId: string, option: string) => {
@@ -297,7 +299,7 @@ export default function NextorisApp() {
       if (a === "stop") stopAgent();
       else if (session.phase === "on") toggleVoice();
     },
-    (title) => session.setTabLabel(title),
+    (title, url) => { session.setTabLabel(title); session.setPageUrl(url); },
   );
   // the extension knows the picked tab by its tag: jump there (once per pick)
   const { present: extPresent, setSharedTab: tellSharedTab } = ball;

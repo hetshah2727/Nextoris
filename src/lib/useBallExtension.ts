@@ -28,7 +28,7 @@ export interface BallSnapshot {
 const APP = "nextoris-app";
 const EXT = "nextoris-ext";
 
-export function useBallExtension(onAction: (a: BallAction) => void, onTabInfo?: (title: string) => void) {
+export function useBallExtension(onAction: (a: BallAction) => void, onTabInfo?: (title: string, url: string) => void) {
   const [present, setPresent] = useState(false);
   // bumped when the extension restarts and asks for the current state again
   const [resync, setResync] = useState(0);
@@ -50,7 +50,7 @@ export function useBallExtension(onAction: (a: BallAction) => void, onTabInfo?: 
       } else if (d.type === "action" && (d.action === "mic" || d.action === "stop")) cb.current(d.action);
       else if (d.type === "sharedTabInfo") {
         const title = (e.data as { title?: string }).title;
-        if (title) infoCb.current?.(title);
+        if (title) infoCb.current?.(title, (e.data as { url?: string }).url || "");
       }
     };
     window.addEventListener("message", onMsg);

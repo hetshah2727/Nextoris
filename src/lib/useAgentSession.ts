@@ -60,6 +60,7 @@ export function useAgentSession(opts: { onReady?: () => void; onError?: (msg: st
   const [phase, setPhase] = useState<SessionPhase>("off");
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [tabLabel, setTabLabel] = useState("");
+  const [pageUrl, setPageUrl] = useState("");
   /** the shared tab's id, read from the tag the extension puts on every tab */
   const [sharedTab, setSharedTab] = useState<{ id: number; picked: number } | null>(null);
   const [pip, setPip] = useState<{ win: Window; root: HTMLElement } | null>(null);
@@ -93,6 +94,7 @@ export function useAgentSession(opts: { onReady?: () => void; onError?: (msg: st
     streamRef.current = null;
     setStream(null);
     setSharedTab(null);
+    setPageUrl("");
     setPhase((p) => (p === "off" ? p : "leaving"));
     setTimeout(() => {
       closePip();
@@ -203,8 +205,10 @@ export function useAgentSession(opts: { onReady?: () => void; onError?: (msg: st
     phase,
     stream,
     tabLabel,
+    pageUrl,
     sharedTab,
     setTabLabel,
+    setPageUrl,
     pip,
     canFloat: typeof window !== "undefined" && !!window.documentPictureInPicture,
     start,

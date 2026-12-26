@@ -9,8 +9,9 @@ import type { ChatItem, Project, Task } from "./types";
 const BASE = (process.env.NEXT_PUBLIC_NEXTORIS_API ?? "").replace(/\/+$/, "");
 const TOKEN = process.env.NEXT_PUBLIC_NEXTORIS_TOKEN ?? "";
 const WEB_BASE = process.env.NEXT_PUBLIC_NEXTORIS_BASE_PATH ?? "";
+const API_BASE = BASE || WEB_BASE;
 
-export const backendEnabled = BASE !== "";
+export const backendEnabled = true;
 
 /** Pushed by the server over the WebSocket. */
 export type ServerEvent =
@@ -27,7 +28,7 @@ export class BackendError extends Error {
   }
 }
 
-async function call<T>(path: string, init?: RequestInit, base = BASE): Promise<T> {
+async function call<T>(path: string, init?: RequestInit, base = API_BASE): Promise<T> {
   const res = await fetch(`${base}${path}`, {
     ...init,
     headers: {
@@ -63,17 +64,17 @@ export const backend = {
     const res = await fetch(`${WEB_BASE}/api/projects/`);
     if (!res.ok) throw new BackendError("Could not load the configured projects.", res.status);
     const projects = (await res.json()) as Project[];
-    return projects.length || !backendEnabled ? projects : call<Project[]>("/api/projects");
+    return projects.length || !BASE ? projects : call<Project[]>("/api/projects");
   },
-  tasks: () => backendEnabled ? call<Task[]>("/api/tasks") : call<Task[]>("/api/tasks/", undefined, WEB_BASE),
+  tasks: () => call<Task[]>("/api/tasks"),
   async task(id: string) {
-    if (!backendEnabled) {
+    if (!BASE) {
       return call<{ task: Task; items: ChatItem[] }>(`/api/tasks/?id=${encodeURIComponent(id)}`, undefined, WEB_BASE);
     }
     const r = await call<{ task: Task; items: ChatItem[] }>(`/api/tasks/${encodeURIComponent(id)}`);
     return { task: r.task, items: r.items.map(absolutize) };
   },
-  send: (body: { text: string; projectId?: string; taskId?: string; screenshot?: string; tabLabel?: string }) =>
+  send: (body: { text: string; projectId?: string; taskId?: string; screenshot?: string; tabLabel?: string; pageUrl?: string }) =>
     post<Task>("/api/tasks", body),
   answer: (taskId: string, questionId: string, option: string) =>
     post<Task>(`/api/tasks/${encodeURIComponent(taskId)}/answer`, { questionId, option }),
@@ -87,6 +88,40 @@ export const backend = {
    * refetches whatever it missed. Returns a function that closes it.
    */
   subscribe(onEvent: (e: ServerEvent) => void, onStatus?: (connected: boolean) => void): () => void {
+    if (!BASE) {
+      let closed = false;
+      let polling = false;
+      const taskVersions = new Map<string, string>();
+      const itemVersions = new Map<string, string>();
+      const poll = async () => {
+        if (closed || polling) return;
+        polling = true;
+        try {
+          const tasks = await backend.tasks();
+          for (const task of tasks) {
+            const version = JSON.stringify(task);
+            if (taskVersions.get(task.id) !== version) {
+              taskVersions.set(task.id, version);
+              onEvent({ type: "task", task });
+            }
+            const { items } = await backend.task(task.id);
+            for (const item of items) {
+              const key = `${task.id}:${item.id}`;
+              const itemVersion = JSON.stringify(item);
+              if (itemVersions.get(key) !== itemVersion) {
+                itemVersions.set(key, itemVersion);
+                onEvent({ type: "item", taskId: task.id, item });
+              }
+            }
+          }
+          onStatus?.(true);
+        } catch { onStatus?.(false); }
+        finally { polling = false; }
+      };
+      void poll();
+      const timer = setInterval(() => void poll(), 2_000);
+      return () => { closed = true; clearInterval(timer); };
+    }
     let ws: WebSocket | null = null;
     let closed = false;
     let retry = 0;

@@ -10,6 +10,8 @@ export interface Project {
   path?: string;
   /** Dev server URL shown in the preview panel (frontends). */
   previewUrl?: string;
+  /** Additional live addresses for this same project, such as its Tailnet route. */
+  liveUrls?: string[];
   /** Accent used for the project dot in lists. */
   color: string;
 }

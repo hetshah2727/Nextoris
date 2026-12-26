@@ -96,7 +96,7 @@ chrome.runtime.onConnect.addListener((port) => {
       if (msg.focus) focusTab(msg.tabId);
       chrome.tabs.get(msg.tabId, (tab) => {
         if (chrome.runtime.lastError || !tab) return;
-        appPort?.postMessage({ type: "sharedTabInfo", tabId: tab.id, title: tab.title || "" });
+        appPort?.postMessage({ type: "sharedTabInfo", tabId: tab.id, title: tab.title || "", url: tab.url || "" });
       });
     } else if (msg.type === "level" && shownTab != null) {
       send(shownTab, { type: "level", v: msg.v });
