@@ -74,6 +74,14 @@ async function sync() {
   if (target != null) await sendOrInject(target, { type: "show", session });
 }
 
+function reportSharedTab(tabId) {
+  if (tabId == null || !appPort) return;
+  chrome.tabs.get(tabId, (tab) => {
+    if (chrome.runtime.lastError || !tab || tab.id !== sharedTabId) return;
+    appPort?.postMessage({ type: "sharedTabInfo", tabId: tab.id, title: tab.title || "", url: tab.url || "" });
+  });
+}
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "nextoris-app") return;
   appPort = port;
@@ -84,7 +92,7 @@ chrome.runtime.onConnect.addListener((port) => {
     if (msg.type === "state") {
       const wasActive = !!session;
       session = msg.session?.active ? msg.session : null;
-      if (session && !wasActive) noteSharedTab();
+      if (session && !wasActive) void noteSharedTab().then(() => reportSharedTab(sharedTabId));
       if (!session) sharedTabId = null;
       sync();
     } else if (msg.type === "focusShared") {
@@ -94,10 +102,7 @@ chrome.runtime.onConnect.addListener((port) => {
       sharedTabId = msg.tabId;
       awaitShared = 0;
       if (msg.focus) focusTab(msg.tabId);
-      chrome.tabs.get(msg.tabId, (tab) => {
-        if (chrome.runtime.lastError || !tab) return;
-        appPort?.postMessage({ type: "sharedTabInfo", tabId: tab.id, title: tab.title || "", url: tab.url || "" });
-      });
+      reportSharedTab(msg.tabId);
     } else if (msg.type === "level" && shownTab != null) {
       send(shownTab, { type: "level", v: msg.v });
     }
@@ -112,6 +117,7 @@ chrome.runtime.onConnect.addListener((port) => {
     }, 1500);
   });
   port.postMessage({ type: "resync" });
+  reportSharedTab(sharedTabId);
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -159,11 +165,13 @@ chrome.tabs.onActivated.addListener(({ tabId }) => {
   if (Date.now() < awaitShared && tabId !== appTabId) {
     sharedTabId = tabId;
     awaitShared = 0;
+    reportSharedTab(tabId);
   }
   sync();
 });
 chrome.windows.onFocusChanged.addListener((id) => id !== chrome.windows.WINDOW_ID_NONE && sync());
 chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (tabId === sharedTabId && (info.url || info.status === "complete")) reportSharedTab(tabId);
   if (info.status === "complete" && session) sync();
 });
 chrome.tabs.onRemoved.addListener((tabId) => {

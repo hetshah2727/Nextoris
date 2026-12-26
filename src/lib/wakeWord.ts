@@ -7,8 +7,8 @@
 
 const GREETING = "(?:hey|hi|hay|hai|ok|okay|hello)";
 const NAME =
-  "(?:next[\\s-]*(?:oris|or is|orris|horus|horis|tories|stories|doris|doors|toys|ores|orus|ours|iris)|nex\\w*)";
-const WAKE = new RegExp(`\\b(?:${GREETING}[\\s,]+${NAME}|nexto\\w*|nextor\\w*)\\b[\\s,.!?:;-]*`, "i");
+  "(?:next[\\s-]*(?:oris|or is|orris|horus|horis|tories|stories|doris|doors|toys|ores|orus|ours|iris)|nex\\w*|nec[\\s-]*toris|nek[\\s-]*toris|netoris)";
+const WAKE = new RegExp(`\\b(?:${GREETING}[\\s,]+${NAME}|nexto\\w*|nextor\\w*|nectoris)\\b[\\s,.!?:;-]*`, "i");
 
 /** If the text contains the wake phrase, returns what was said after it ("" if nothing yet). */
 export function matchWake(text: string): { command: string } | null {

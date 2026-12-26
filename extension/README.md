@@ -14,9 +14,12 @@ which is why this lives in an extension.
 ## Use
 
 Tap **Speak** in Nextoris, then pick a tab. Chrome jumps to that tab and the ball
-appears in its corner:
+appears in its corner. Nextoris greets you and begins listening for **“Hey Nextoris”**;
+say the wake phrase followed by your command, or say the phrase and then the command.
+You can keep speaking through several sentences; a five-second pause sends the full request.
+For two minutes after each exchange, speak a follow-up without repeating the wake phrase:
 
-- Click the ball to start or stop listening. Drag it to snap it to any corner;
+- Click the ball to give a command without the wake phrase. Drag it to snap it to any corner;
   the corner is remembered.
 - Hover the ball to open its panel: mic, **open Nextoris**, and **stop sharing**.
 - The ball follows you to whichever tab is active. It hides on the Nextoris tab,
@@ -33,5 +36,6 @@ The ball only shows their state.
 | `content.js` | On the Nextoris page: bridge. On every other page: draws the ball in a closed shadow root |
 | `ball-css.js` | **Generated** from the app's CSS: run `npm run ext:css` after changing the ball's styles |
 | `fonts/` | Inter Tight, Latin subset (SIL Open Font License) |
+| `logo.svg` | Copy of the app's current `src/app/icon.svg` mark |
 
 After editing the extension, click its reload icon in `chrome://extensions`.

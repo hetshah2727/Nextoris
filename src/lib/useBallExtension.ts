@@ -50,7 +50,8 @@ export function useBallExtension(onAction: (a: BallAction) => void, onTabInfo?: 
       } else if (d.type === "action" && (d.action === "mic" || d.action === "stop")) cb.current(d.action);
       else if (d.type === "sharedTabInfo") {
         const title = (e.data as { title?: string }).title;
-        if (title) infoCb.current?.(title, (e.data as { url?: string }).url || "");
+        const url = (e.data as { url?: string }).url || "";
+        if (title || url) infoCb.current?.(title || "Browser tab", url);
       }
     };
     window.addEventListener("message", onMsg);

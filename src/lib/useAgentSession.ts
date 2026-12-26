@@ -107,7 +107,9 @@ export function useAgentSession(opts: { onReady?: () => void; onError?: (msg: st
     if (phase !== "off") return;
     const md = navigator.mediaDevices as any;
     if (!md?.getDisplayMedia) {
-      optsRef.current.onError?.("Screen sharing isn't available in this browser. Use Chrome or Edge.");
+      optsRef.current.onError?.(window.isSecureContext
+        ? "Screen sharing isn't available in this browser. Use an up-to-date Chrome or Edge browser."
+        : "Screen sharing needs HTTPS. Open https://desktop-kskqesf.tailfb65c6.ts.net/nextoris/ and try again.");
       return;
     }
     const controller = "CaptureController" in window ? new (window as any).CaptureController() : undefined;
@@ -176,8 +178,15 @@ export function useAgentSession(opts: { onReady?: () => void; onError?: (msg: st
     const v = document.createElement("video");
     v.muted = true;
     v.srcObject = s;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      await v.play();
+      await Promise.race([
+        v.play(),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error("Shared tab frame timed out")), 1500);
+        }),
+      ]);
+      if (!v.videoWidth || !v.videoHeight) return undefined;
       const w = 640;
       const h = Math.round((w * v.videoHeight) / Math.max(1, v.videoWidth)) || 360;
       const c = document.createElement("canvas");
@@ -188,6 +197,7 @@ export function useAgentSession(opts: { onReady?: () => void; onError?: (msg: st
     } catch {
       return undefined;
     } finally {
+      clearTimeout(timeout);
       v.pause();
       v.srcObject = null;
     }

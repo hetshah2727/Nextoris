@@ -8,6 +8,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { Pool } from "pg";
 import type { ChatItem, Project, Task } from "./types";
+import { verifyLive } from "./verifyLive";
 
 const jobState = globalThis as typeof globalThis & { __nextorisJobs?: Map<string, ChildProcessWithoutNullStreams> };
 const jobs = jobState.__nextorisJobs ??= new Map<string, ChildProcessWithoutNullStreams>();
@@ -44,8 +45,8 @@ export function cancelJob(taskId: string): boolean {
   return true;
 }
 
-export function runCodex(task: Task, project: Project, prompt: string, screenshot?: string): void {
-  const args = ["exec", "--json", "--full-auto", "--skip-git-repo-check", "--cd", project.path!, "-"];
+export function runCodex(task: Task, project: Project, prompt: string, screenshot?: string, requestText = task.prompt): void {
+  const args = ["exec", "--ignore-user-config", "--disable", "apps", "--disable", "unified_exec", "--json", "--approve-for-me", "--skip-git-repo-check", "--cd", project.path!, "-"];
   let imageDir: string | undefined;
   if (screenshot) {
     const match = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(screenshot);
@@ -59,9 +60,16 @@ export function runCodex(task: Task, project: Project, prompt: string, screensho
       }
     }
   }
-  const child = spawn(/* turbopackIgnore: true */ process.env.NEXTORIS_CODEX_BIN || "codex", args, { cwd: project.path, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(/* turbopackIgnore: true */ process.env.NEXTORIS_CODEX_BIN || "codex", args, {
+    cwd: project.path, windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
+    env: { ...process.env, ...(process.env.NEXTORIS_CODEX_HOME ? { CODEX_HOME: process.env.NEXTORIS_CODEX_HOME } : {}) },
+  });
   jobs.set(`${project.id}:${task.id}`, child);
-  child.on("error", () => {});
+  let launchError = "";
+  const completion = new Promise<number | null>((resolve) => {
+    child.once("error", (error) => { launchError = error.message; resolve(null); });
+    child.once("close", resolve);
+  });
   child.stdin.on("error", () => {});
   child.stdin.end(prompt);
   void (async () => {
@@ -76,11 +84,15 @@ export function runCodex(task: Task, project: Project, prompt: string, screensho
         await saveItem(task.id, { kind: "progress", id: randomUUID(), text: `Codex: ${event.item.command.slice(0, 180)}`, done: false });
       }
     }
-    const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
-    const published = /PUBLISHED:\s*yes\s*$/i.test(lastMessage);
-    const done = code === 0 && published;
-    task.status = done ? "done" : "failed";
-    task.summary = (done ? lastMessage : errorTail || lastMessage || "Codex finished without verifying the live site.").slice(0, 1200);
+    const code = await completion;
+    const verification = code === 0 ? await verifyLive(project, requestText, lastMessage) : { verified: false, reason: "Codex did not complete successfully." };
+    await saveItem(task.id, { kind: "progress", id: randomUUID(), text: `Live verification: ${verification.reason}`, done: verification.verified });
+    const done = code === 0 && verification.verified;
+    task.status = done ? "done" : code === 0 ? "needs-you" : "failed";
+    if (errorTail) console.error("Codex diagnostics", task.id, errorTail);
+    task.summary = (done ? `Done. ${verification.reason}` : code === 0
+      ? `Codex finished, but the live result needs review. ${verification.reason}`
+      : `Codex could not complete the task. ${launchError || lastMessage || `Process exited with code ${code}.`} Check the server log for diagnostics.`).slice(0, 1200);
     await saveTask(task);
     await saveItem(task.id, { kind: "nextoris", id: randomUUID(), text: task.summary });
   })().catch(async (error) => {

@@ -76,6 +76,19 @@ pub async fn submit(app: &Arc<App>, req: Submit) -> ApiResult<Task> {
         }
     }
 
+    let confirmation = text.to_lowercase().replace('\u{2019}', "'");
+    let confirmation = confirmation.trim_end_matches(|c: char| c == '.' || c == '!' || c.is_whitespace());
+    if matches!(confirmation, "its done" | "it's done" | "it is done") {
+        let mut task = existing.ok_or_else(|| ApiError::bad_request("Open the task you want to mark Done first."))?;
+        task.status = TaskStatus::Done;
+        task.pending_question = None;
+        task.summary = Some("Done. Confirmed by you.".to_string());
+        app.save_item(&task.id, ChatItem::User { id: new_id("u"), text, screenshot: None, tab_label: None })?;
+        app.save_item(&task.id, ChatItem::nextoris("Marked this task as Done."))?;
+        app.save_task(&task)?;
+        return Ok(task);
+    }
+
     let project = match (&existing, &req.project_id) {
         (Some(t), _) => projects.iter().find(|p| p.id == t.project_id),
         (None, Some(id)) => projects.iter().find(|p| &p.id == id),

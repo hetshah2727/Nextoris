@@ -13,7 +13,7 @@
       "run_at": "document_idle"
     }
   ],
-  "web_accessible_resources": [{ "resources": ["fonts/inter-tight-latin.woff2"], "matches": ["<all_urls>"] }],
+  "web_accessible_resources": [{ "resources": ["fonts/inter-tight-latin.woff2", "logo.svg"], "matches": ["<all_urls>"] }],
   "icons": { "128": "icon128.png", "48": "icon48.png" },
   "action": { "default_title": "Nextoris", "default_icon": { "48": "icon48.png" } }
 }

@@ -11,9 +11,11 @@ import { AgentDock } from "./AgentDock";
 import { useBallExtension } from "@/lib/useBallExtension";
 import { InstallExtension } from "./InstallExtension";
 import { useWakeWord } from "@/lib/useWakeWord";
-import { playWakeChime } from "@/lib/wakeWord";
+import { matchWake, playWakeChime } from "@/lib/wakeWord";
+import { isTaskCompletion } from "@/lib/taskConfirmation";
+import { matchesProjectUrl } from "@/lib/projectUrl";
 import { Composer } from "./Composer";
-import { RecentTasks, SpeakCard, TaskTimeline } from "./HomeCards";
+import { ActivityCard, RecentTasks, SpeakCard, TaskTimeline } from "./HomeCards";
 import { PreviewPanel } from "./PreviewPanel";
 import { Sidebar } from "./Sidebar";
 import { Thread } from "./Thread";
@@ -79,16 +81,54 @@ export default function NextorisApp() {
 
   const [flash, setFlash] = useState<"done" | "needs-you" | null>(null);
   const [lastCommand, setLastCommand] = useState("");
+  const [conversationUntil, setConversationUntil] = useState(0);
 
   const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const voiceStartRef = useRef<() => void>(() => {});
   const ballPresentRef = useRef(false);
   const [installOpen, setInstallOpen] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const speechSequence = useRef(0);
+  const speechTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const speechStartTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const stopSpeech = useCallback(() => {
+    speechSequence.current++;
+    clearTimeout(speechTimer.current);
+    clearTimeout(speechStartTimer.current);
+    try { window.speechSynthesis?.cancel(); } catch { /* voice output unavailable */ }
+    setSpeaking(false);
+  }, []);
+  const speakReply = useCallback((text: string) => {
+    if (!text.trim() || !window.speechSynthesis || typeof SpeechSynthesisUtterance === "undefined") return;
+    stopSpeech();
+    const sequence = speechSequence.current;
+    const spoken = text.replace(/\s+/g, " ").slice(0, 500);
+    const utterance = new SpeechSynthesisUtterance(spoken);
+    utterance.lang = "en-US";
+    utterance.rate = 1;
+    const finished = () => {
+      if (speechSequence.current !== sequence) return;
+      clearTimeout(speechTimer.current);
+      setSpeaking(false);
+    };
+    utterance.onend = finished;
+    utterance.onerror = finished;
+    setSpeaking(true);
+    speechTimer.current = setTimeout(finished, Math.min(30_000, Math.max(6_000, spoken.length * 90)));
+    // Give React time to stop recognition so Nextoris does not hear its own reply.
+    speechStartTimer.current = setTimeout(() => {
+      if (speechSequence.current !== sequence) return;
+      try {
+        window.speechSynthesis.resume();
+        window.speechSynthesis.speak(utterance);
+      } catch { finished(); }
+    }, 120);
+  }, [stopSpeech]);
 
-  // Shared tab + floating agent ball. Listening starts as soon as a tab is picked.
+  // Shared tab + floating agent ball. Wake-word listening starts as soon as a tab is picked.
   const session = useAgentSession({
     onReady: () => {
-      voiceStartRef.current();
+      speakReply("Hello! I'm ready. Say Hey Nextoris when you need me.");
       if (!ballPresentRef.current)
         setToast({
           variant: "dark",
@@ -164,17 +204,26 @@ export default function NextorisApp() {
       }
       // a message inside an open task's chat continues that task, unless it names another project
       const open = activeTaskId ? tasks.find((t) => t.id === activeTaskId) : undefined;
-      const named = detectProject(text, projects);
-      const cont = open && (!named || named.id === open.projectId) ? open : undefined;
-      const target = cont ? projects.find((p) => p.id === cont.projectId) : (named ?? project);
+      const completing = isTaskCompletion(text);
+      const named = completing ? undefined : detectProject(text, projects);
+      const bySharedUrl = !completing && session.pageUrl ? projects.find((p) => matchesProjectUrl(p, session.pageUrl)) : undefined;
+      const cont = open && (!named || named.id === open.projectId) && (!bySharedUrl || bySharedUrl.id === open.projectId) ? open : undefined;
+      const target = named ?? bySharedUrl ?? (cont ? projects.find((p) => p.id === cont.projectId) : undefined) ?? project;
       if (!target?.id) {
         showError("Choose a project", new Error("Select a configured project before starting a task."));
+        return;
+      }
+      if (cont?.status === "running") {
+        if (session.phase === "on") speakReply(`I'm still working on ${target.name}. I'll tell you when it's done.`);
+        else setToast({ variant: "dark", title: "Task is running", body: `Nextoris is still working on ${target.name}.`, action: { label: "OK", onClick: () => setToast(null) } });
         return;
       }
       if (target.id !== projectId) setProjectId(target.id);
       setView("home");
       setLastCommand(text);
       setFlash(null);
+      if (session.phase === "on") setConversationUntil(Date.now() + 2 * 60_000);
+      if (session.phase === "on") speakReply("Okay, let me check that.");
       // while a tab is shared, attach what it shows right now as context
       const screenshot = session.phase === "on" ? await session.captureFrame() : undefined;
       try {
@@ -189,13 +238,45 @@ export default function NextorisApp() {
         setProjectId(t.projectId);
         setTasks((ts) => (ts.some((x) => x.id === t.id) ? ts.map((x) => (x.id === t.id ? t : x)) : [t, ...ts]));
         setActiveTaskId(t.id);
+        try {
+          const { items: updatedItems } = await backend.task(t.id);
+          setChats((chats) => ({ ...chats, [t.id]: updatedItems }));
+          const reply = [...updatedItems].reverse().find((item) => item.kind === "nextoris");
+          if (reply?.kind === "nextoris" && session.phase === "on") speakReply(reply.text);
+        } catch {
+          if (session.phase === "on") speakReply("Your request was sent. I'm working on it.");
+        }
       } catch (e) {
         showError("Couldn't start that", e);
+        if (session.phase === "on") speakReply("I couldn't start that. Open Nextoris for details.");
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [projects, project, projectId, tasks, activeTaskId, session.phase, session.tabLabel, session.pageUrl, session.captureFrame],
+    [projects, project, projectId, tasks, activeTaskId, session.phase, session.tabLabel, session.pageUrl, session.captureFrame, speakReply],
   );
+
+  const sendVoice = useCallback(async (browserText: string, audio?: Promise<Blob | undefined>) => {
+    setTranscribing(true);
+    let text = browserText;
+    if (audio) {
+      try {
+        const blob = await Promise.race([audio, new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2500))]);
+        if (blob && blob.size > 1000 && blob.size < 25_000_000) {
+          const form = new FormData();
+          form.append("audio", blob, "speech.webm");
+          const base = process.env.NEXT_PUBLIC_NEXTORIS_BASE_PATH || "";
+          const response = await fetch(`${base}/api/transcribe`, { method: "POST", body: form, signal: AbortSignal.timeout(30_000) });
+          if (response.ok) {
+            const result = await response.json() as { text?: string };
+            const improved = result.text?.trim() || "";
+            const command = matchWake(improved)?.command || improved;
+            if (command.length >= Math.max(2, browserText.length * 0.45)) text = command;
+          }
+        }
+      } catch { /* Chrome's transcript remains available if recording or Groq fails. */ }
+    }
+    try { await send(text); } finally { setTranscribing(false); }
+  }, [send]);
 
   const answer = (questionId: string, option: string) => {
     if (!activeTaskId) return;
@@ -242,6 +323,7 @@ export default function NextorisApp() {
     const p = projects.find((x) => x.id === t.projectId);
     clearTimeout(flashTimer.current);
     if (t.status === "done") {
+      if (session.phase === "on") speakReply(`${p?.name ?? "The project"} is done. The changes are live.`);
       setFlash("done");
       flashTimer.current = setTimeout(() => setFlash(null), 2400);
       setToast({
@@ -251,6 +333,7 @@ export default function NextorisApp() {
         action: { label: "Open", onClick: () => (openChatRef.current(t), setToast(null)) },
       });
     } else if (t.status === "needs-you") {
+      if (session.phase === "on") speakReply("I need one more detail from you. Open Nextoris to see the question.");
       setFlash("needs-you");
       setToast({
         variant: "dark",
@@ -260,6 +343,7 @@ export default function NextorisApp() {
         action: { label: "Open", onClick: () => (openChatRef.current(t), setToast(null)) },
       });
     } else if (t.status === "failed") {
+      if (session.phase === "on") speakReply("The task stopped before I could verify the change. Open Nextoris for details.");
       setToast({
         variant: "dark",
         eyebrow: p?.name,
@@ -281,16 +365,25 @@ export default function NextorisApp() {
   // any sidebar destination leaves the chat, including Home itself
   const navigate = (v: View) => (activeTaskId ? closeChat(v) : setView(v));
 
-  const voice = useVoice(send);
-  useEffect(() => {
-    voiceStartRef.current = voice.start;
-  }, [voice.start]);
-  const toggleVoice = voice.listening ? voice.stop : voice.start;
+  const voice = useVoice(sendVoice, (message) => setToast({
+    variant: "dark", title: "Microphone isn't listening", body: message,
+    action: { label: "OK", onClick: () => setToast(null) },
+  }));
+  const [manualVoiceRequested, setManualVoiceRequested] = useState(false);
+  const toggleVoice = () => {
+    if (voice.listening) voice.stop();
+    else {
+      stopSpeech();
+      setManualVoiceRequested((requested) => !requested);
+    }
+  };
 
   // "Speak": first tap opens the tab picker + agent ball; afterwards it toggles listening.
   const agentOn = session.phase !== "off";
   const stopAgent = () => {
-    voice.stop();
+    setManualVoiceRequested(false);
+    voice.cancel();
+    stopSpeech();
     session.stop();
   };
   // With the Nextoris Ball extension the ball floats freely on the shared tab.
@@ -310,8 +403,24 @@ export default function NextorisApp() {
 
   // "Hey Nextoris": background listening while a tab is shared (paused while
   // the mic is already taking a tapped command)
-  const wakeEnabled = session.phase === "on" && voice.supported && !voice.listening;
-  const wake = useWakeWord({ enabled: wakeEnabled, onWake: playWakeChime, onCommand: send });
+  const wakeEnabled = session.phase === "on" && voice.supported && !voice.listening && !manualVoiceRequested && !speaking && !transcribing;
+  const wake = useWakeWord({
+    enabled: wakeEnabled,
+    conversationUntil,
+    onWake: playWakeChime,
+    onCommand: sendVoice,
+    onError: (message) => setToast({ variant: "dark", title: "Microphone isn't listening", body: message, action: { label: "OK", onClick: () => setToast(null) } }),
+  });
+  const startManualVoice = voice.start;
+  useEffect(() => {
+    if (!manualVoiceRequested || session.phase !== "on") return;
+    // Let the wake recognizer release the microphone before tap-to-talk starts.
+    const timer = setTimeout(() => {
+      startManualVoice();
+      setManualVoiceRequested(false);
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [manualVoiceRequested, session.phase, startManualVoice]);
   const hearing = voice.listening || wake.active;
 
   const orbState: OrbState =
@@ -323,7 +432,9 @@ export default function NextorisApp() {
           ? "thinking"
           : (flash ?? "idle");
   const orbTranscript = voice.listening ? voice.interim : wake.active ? wake.interim : working || flash ? lastCommand : "";
-  const idleLabel = wakeEnabled ? "Say “Hey Nextoris”" : undefined;
+  const idleLabel = transcribing ? "Understanding your request…" : speaking ? "Nextoris is replying…" : wakeEnabled
+    ? wake.error ? "Microphone unavailable — open Nextoris" : wake.listening ? "Say “Hey Nextoris”" : "Starting microphone…"
+    : undefined;
   const { present: ballPresent, resync: ballResync, sendState: sendBallState } = ball;
   useEffect(() => {
     ballPresentRef.current = ballPresent;
@@ -410,6 +521,7 @@ export default function NextorisApp() {
                       <Greeting text={`${greeting()}, ${USER_NAME}`} />
                       <div className="grid gap-6 md:grid-cols-[301fr_356fr]">
                         <SpeakCard projects={projects} projectId={projectId} onProject={setProjectId} onSpeak={onSpeak} listening={voice.listening} />
+                        <ActivityCard tasks={tasks} />
                       </div>
                       <RecentTasks tasks={tasks} projects={projects} onChat={openChat} />
                     </div>

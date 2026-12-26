@@ -79,14 +79,21 @@ function dotColor(n: number) {
   return "var(--color-gray-4)";
 }
 
-export function ActivityCard({ activity }: { activity: number[] }) {
+export function ActivityCard({ tasks }: { tasks: Task[] }) {
   const now = new Date();
   const year = now.getFullYear();
   const month = now.getMonth();
   const today = now.getDate();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const offset = (new Date(year, month, 1).getDay() + 6) % 7; // Monday first
-  const perDay = (d: number) => activity[(d - 1) % activity.length] ?? 0;
+  const activity = Array<number>(daysInMonth).fill(0);
+  for (const task of tasks) {
+    const date = new Date(task.createdAt);
+    if (date.getFullYear() === year && date.getMonth() === month && date.getDate() <= today) {
+      activity[date.getDate() - 1]++;
+    }
+  }
+  const perDay = (d: number) => activity[d - 1] ?? 0;
   const total = Array.from({ length: today }, (_, i) => perDay(i + 1)).reduce((a, b) => a + b, 0);
 
   const cells: (number | null)[] = [...Array(offset).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
@@ -95,7 +102,7 @@ export function ActivityCard({ activity }: { activity: number[] }) {
 
   return (
     <div className="nx-card flex h-[220px] flex-col justify-between">
-      <p className="text-note text-label-2">Tasks this month</p>
+      <p className="text-note text-label-2">Total tasks this month</p>
       <div className="flex items-end justify-between gap-4">
         <div>
           <span className="block text-display font-semibold text-label tracking-display">{total}</span>

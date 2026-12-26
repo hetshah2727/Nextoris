@@ -61,8 +61,8 @@
       x: svg('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
       check: svg('<path d="M20 6 9 17l-5-5"/>', 28, 2.6),
     };
-    // Primary Nextoris mark, matching the app logo.
-    const LOGO = (size) => `<svg width="${size}" height="${size}" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#ff8d68"/><g fill="none" stroke="#111" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22.9 13.2a10 10 0 1 0-2.1 8.1"/><path d="m18.1 14.2 5.9-.5-.6-5.8"/><animateTransform attributeName="transform" type="rotate" from="0 16 16" to="360 16 16" dur="12s" repeatCount="indefinite"/></g></svg>`;
+    // Use the same mark as the app icon in both the floating ball and its panel.
+    const LOGO = (size) => `<img src="${chrome.runtime.getURL("logo.svg")}" width="${size}" height="${size}" alt="" draggable="false">`;
     const FACE = {
       connecting:
         '<svg class="nx-orb-dash" viewBox="0 0 40 40" width="34" height="34" aria-hidden="true"><circle cx="20" cy="20" r="16" fill="none" stroke="var(--color-button-ink)" stroke-width="2" stroke-dasharray="4 6" stroke-linecap="round"/></svg>',
