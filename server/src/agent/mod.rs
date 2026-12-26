@@ -115,11 +115,11 @@ pub async fn submit(app: &Arc<App>, req: Submit) -> ApiResult<Task> {
     };
 
     task.status = TaskStatus::Running;
-    app.save_task(&task);
-    app.put_item(
+    app.save_task(&task)?;
+    app.save_item(
         &task.id,
         ChatItem::User { id: new_id("u"), text: text.clone(), screenshot: screenshot_url, tab_label: req.tab_label.clone() },
-    );
+    )?;
 
     let input = Input::Comment { text, screenshot: screenshot_path, tab_label: req.tab_label, follow_up: existing.is_some() };
     spawn_turn(app.clone(), task.id.clone(), project, input);
@@ -137,7 +137,7 @@ pub async fn answer(app: &Arc<App>, task_id: &str, question_id: &str, option: &s
 
     task.pending_question = None;
     task.status = TaskStatus::Running;
-    app.save_task(&task);
+    app.save_task(&task)?;
     spawn_turn(app.clone(), task.id.clone(), project, Input::Answer { question, answer: option.to_string() });
     Ok(task)
 }
@@ -150,7 +150,7 @@ pub async fn merge(app: &Arc<App>, task_id: &str) -> ApiResult<Task> {
         .await
         .map_err(|e| ApiError::conflict(format!("{e:#}")))?;
     task.outcome = Some(Outcome::Merged);
-    app.save_task(&task);
+    app.save_task(&task)?;
     app.put_item(task_id, ChatItem::nextoris(format!("Merged {branch} into {base}.")));
     Ok(task)
 }
@@ -161,7 +161,7 @@ pub async fn undo(app: &Arc<App>, task_id: &str) -> ApiResult<Task> {
     let _guard = app.project_lock(&project.id).lock_owned().await;
     git::discard(&project.path, &base, &branch).await?;
     task.outcome = Some(Outcome::Undone);
-    app.save_task(&task);
+    app.save_task(&task)?;
     app.put_item(task_id, ChatItem::nextoris(format!("Undone. {} is back on {base} and these changes are gone.", project.name)));
     Ok(task)
 }
@@ -237,7 +237,9 @@ fn spawn_turn(app: Arc<App>, task_id: String, project: Project, input: Input) {
             if let Some(mut task) = app.task(&task_id) {
                 task.status = TaskStatus::Failed;
                 task.summary = Some(if stopped { "Stopped".into() } else { truncate(&format!("{e}"), 120) });
-                app.save_task(&task);
+                if let Err(error) = app.save_task(&task) {
+                    tracing::error!("saving failed task {task_id}: {error:#}");
+                }
             }
         }
     });
@@ -330,7 +332,7 @@ async fn turn(app: &Arc<App>, task_id: &str, project: &Project, input: Input, ca
         task = app.task(task_id).unwrap_or(task);
         if out.session_id.is_some() {
             task.session_id = out.session_id.clone();
-            app.save_task(&task);
+            app.save_task(&task)?;
         }
         if repo {
             git::commit_all(&cwd, &format!("nextoris: {}", truncate(&task.prompt, 60))).await?;
@@ -375,7 +377,7 @@ async fn turn(app: &Arc<App>, task_id: &str, project: &Project, input: Input, ca
             );
             task.status = TaskStatus::NeedsYou;
             task.pending_question = Some(qid);
-            app.save_task(&task);
+            app.save_task(&task)?;
             return Ok(());
         }
 
@@ -388,7 +390,7 @@ async fn turn(app: &Arc<App>, task_id: &str, project: &Project, input: Input, ca
             .reply
             .summarize(&SummaryCtx { comment: task.prompt.clone(), project: info.clone(), claude_text: body, files: files.clone() })
             .await;
-        app.put_item(
+        app.save_item(
             task_id,
             ChatItem::Result {
                 id: new_id("r"),
@@ -397,10 +399,10 @@ async fn turn(app: &Arc<App>, task_id: &str, project: &Project, input: Input, ca
                 files,
                 summary: summary.clone(),
             },
-        );
+        )?;
         task.status = TaskStatus::Done;
         task.summary = Some(summary);
-        app.save_task(&task);
+        app.save_task(&task)?;
         return Ok(());
     }
 }
@@ -439,7 +441,7 @@ async fn prepare_branch(app: &Arc<App>, mut task: Task, project: &Project) -> Re
             git::start_branch(cwd, &base, &branch).await?;
             task.branch = Some(branch.clone());
             task.base_branch = Some(base);
-            app.save_task(&task);
+            app.save_task(&task)?;
             app.put_item(&task.id, ChatItem::progress(format!("Working on branch {branch}"), true));
         }
         Some(branch) if branch != current => {

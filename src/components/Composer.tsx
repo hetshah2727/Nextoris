@@ -1,9 +1,10 @@
 "use client";
 
-import { ArrowUp, ChevronDown, Mic, Square } from "lucide-react";
+import { ArrowUp, Mic, Square } from "lucide-react";
 import clsx from "clsx";
 import { useState } from "react";
 import type { Project } from "@/lib/types";
+import { ProjectPicker } from "./ProjectPicker";
 
 interface Props {
   projects: Project[];
@@ -16,7 +17,6 @@ interface Props {
 
 export function Composer({ projects, projectId, onProject, onSend, voice, disabled }: Props) {
   const [text, setText] = useState("");
-  const project = projects.find((p) => p.id === projectId);
 
   const submit = () => {
     const t = text.trim();
@@ -43,17 +43,7 @@ export function Composer({ projects, projectId, onProject, onSend, voice, disabl
           className="block max-h-40 min-h-11 w-full resize-none bg-transparent px-3 py-2.5 text-body text-label outline-none placeholder:text-label-3"
         />
         <div className="flex items-center gap-2 px-1 pb-0.5">
-          <label className="nx-text-btn relative flex cursor-pointer items-center gap-2 rounded-full py-1.5 pl-2 pr-6 text-note">
-            <span className="h-3.5 w-1 rounded-full" style={{ background: project?.color }} />
-            <select value={projectId} onChange={(e) => onProject(e.target.value)} className="cursor-pointer appearance-none bg-transparent outline-none" aria-label="Project">
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={14} strokeWidth={1.714} className="pointer-events-none absolute right-1.5" />
-          </label>
+          <ProjectPicker projects={projects} projectId={projectId} onProject={onProject} label="Project for message" />
 
           <div className="ml-auto flex items-center gap-1.5">
             <button

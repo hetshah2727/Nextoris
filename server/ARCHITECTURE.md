@@ -148,6 +148,11 @@ them. WebSocket events:
 
 ## Storage
 
+With `DATABASE_URL` configured, `tasks` and `chat_items` in PostgreSQL hold task
+status, results, and chat history. On first startup the server imports existing
+JSON history. The layout below describes the JSON fallback and the local
+screenshot directory used in either mode.
+
 ```text
 server/data/tasks.json          every task
 server/data/chats/<task>.json   each task's chat

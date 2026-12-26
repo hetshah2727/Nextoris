@@ -21,6 +21,10 @@ use crate::{app::App, config::Config, providers::Providers};
 #[tokio::main]
 async fn main() -> Result<()> {
     let _ = dotenvy::dotenv();
+    // When started from server/, also load the shared project settings at the repo root.
+    if std::path::Path::new("../next.config.ts").is_file() && std::path::Path::new("../.env").is_file() {
+        dotenvy::from_path("../.env")?;
+    }
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "nextoris_server=info".into()))
         .init();
@@ -34,9 +38,9 @@ async fn main() -> Result<()> {
         Err(e) => tracing::warn!("Claude Code not found, tasks will fail until it's installed: {e:#}"),
     }
 
-    let app = App::new(cfg.clone(), providers)?;
+    let app = App::new(cfg.clone(), providers).await?;
     match app.projects() {
-        Ok(ps) => tracing::info!("{} project(s) in {}", ps.len(), cfg.projects_file.display()),
+        Ok(ps) => tracing::info!("{} project(s) configured", ps.len()),
         Err(e) => tracing::warn!("{e:#}"),
     }
 

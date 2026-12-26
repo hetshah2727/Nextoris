@@ -10,7 +10,7 @@
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 
   /* surfaces */
-  --color-page: #f0f0f0;
+  --color-page: #f4f2ef;
   --color-surface: #ffffff;
   --color-surface-2: #f7f7f7;
   --color-surface-3: #efefef;
@@ -32,25 +32,31 @@
   --color-tour: #313131;
 
   /* accents */
-  --color-lime: #dff760;
-  --color-lime-strong: #c4f041;
-  --color-lime-light: #f2f9cc;
-  --color-sky: #bce6fa;
-  --color-sky-soft: #ddf3fd;
-  --color-steel: #9ec3d5;
-  --color-coral: #fa8e66;
-  --color-apricot: #f3bd77;
-  --color-sage: #aac2aa;
-  --color-bar-yellow: #fff08f;
-  --color-bar-purple: #d2c3ff;
+  --color-brand-violet: #7127bf;
+  --color-brand-blue: #255ddb;
+  --color-brand-cyan: #08becd;
+  --color-brand-pink: #d33db8;
+  --color-brand-yellow: #e8e444;
+  --color-brand-red: #e32d59;
+  --color-lime: #d8c7f3;
+  --color-lime-strong: var(--color-brand-violet);
+  --color-lime-light: #eee6fa;
+  --color-sky: #a2e5ed;
+  --color-sky-soft: #e0f8fa;
+  --color-steel: #a3b9ef;
+  --color-coral: #e58bd4;
+  --color-apricot: #aebefa;
+  --color-sage: #e096df;
+  --color-bar-yellow: #b99be8;
+  --color-bar-purple: #d3adf0;
 
   /* tags (bg / ink) */
   --color-tag-blue: #e7f7ff;
   --color-tag-blue-ink: #16678f;
-  --color-tag-green: #edffdd;
-  --color-tag-green-ink: #3c710d;
-  --color-tag-orange: #fff3d9;
-  --color-tag-orange-ink: #865318;
+  --color-tag-green: #e0f8fa;
+  --color-tag-green-ink: #15546b;
+  --color-tag-orange: #faf7d4;
+  --color-tag-orange-ink: #635610;
   --color-tag-red: #ffede7;
   --color-tag-red-ink: #b73e16;
   --color-tag-purple: #e9e3ff;
@@ -79,6 +85,10 @@
   --ease-io: cubic-bezier(0.65, 0, 0.35, 1);
 }
 
+:root {
+  color-scheme: light;
+}
+
 html,
 body {
   background: var(--color-page);
@@ -91,61 +101,15 @@ body {
   letter-spacing: 0.0035em;
 }
 
-/* ───────── Frame: coloured plates + glass window ───────── */
+/* ───────── Frame: ambient gradients + glass window ───────── */
 .nx-stage {
-  --plates-y: clamp(16px, 4.4vh, 40px);
-  --plates-x: clamp(16px, 3.2vw, 46px);
+  isolation: isolate;
+  --frame-y: clamp(16px, 4.4vh, 40px);
+  --frame-x: clamp(16px, 3.2vw, 46px);
   position: relative;
   height: 100%;
-  padding: calc(var(--plates-y) + 14px) calc(var(--plates-x) + 14px);
+  padding: calc(var(--frame-y) + 14px) calc(var(--frame-x) + 14px);
 }
-.nx-plates {
-  position: absolute;
-  inset: 14px;
-  pointer-events: none;
-}
-/* the blocks, softly blurred so overlaps melt into each other */
-.nx-plates-soft {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  border-radius: 22px;
-  filter: blur(9px) saturate(1.1);
-  /* slowly turning colour wash underneath, so a gap between blocks is never grey */
-  background:
-    radial-gradient(closest-side, var(--color-page) 55%, transparent),
-    conic-gradient(from var(--nx-wash), #c4f041, #fa8e66, #f3bd77, #aac2aa, #bce6fa, #c4f041);
-  opacity: 0.95;
-  animation: nx-plates-in 0.9s var(--ease-site) both, nx-wash 40s linear infinite;
-}
-@property --nx-wash {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-@keyframes nx-wash { to { --nx-wash: -360deg; } }
-/* position, tilt, size and colour are driven from Plates.tsx every frame */
-.nx-plate {
-  position: absolute;
-  top: 0;
-  left: 0;
-  border-radius: 22px;
-  opacity: 0.92;
-  will-change: transform;
-  transition: background-color 2.4s var(--ease-io);
-}
-@keyframes nx-plates-in {
-  from { opacity: 0; transform: scale(1.03); }
-}
-/* film grain over the colour (not blurred) */
-.nx-noise {
-  position: absolute;
-  inset: -14px;
-  opacity: 0.32;
-  mix-blend-mode: soft-light;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-
 .nx-window {
   position: relative;
   height: 100%;
@@ -154,8 +118,8 @@ body {
   border-radius: 30px;
   background: rgb(255 255 255 / 0.4);
   box-shadow: 0 40px 90px -40px rgb(0 0 0 / 0.35);
-  backdrop-filter: blur(40px) saturate(1.8);
-  -webkit-backdrop-filter: blur(40px) saturate(1.8);
+  backdrop-filter: blur(14px) saturate(1.35);
+  -webkit-backdrop-filter: blur(14px) saturate(1.35);
   animation: nx-window-in 0.8s var(--ease-site) 0.1s both;
 }
 @keyframes nx-window-in {
@@ -170,6 +134,8 @@ body {
   background: rgb(240 240 240 / 0.62);
 }
 .nx-appcard {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -177,7 +143,7 @@ body {
   overflow: hidden;
   border: 1px solid rgb(255 255 255 / 0.8);
   border-radius: 16px;
-  background: rgb(250 250 250 / 0.72);
+  background: linear-gradient(150deg, rgb(255 255 255 / 0.84), rgb(255 255 255 / 0.62));
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 1px 2px rgb(0 0 0 / 0.03);
 }
 
@@ -194,7 +160,7 @@ body {
   transition: background-color 0.15s var(--ease-std), color 0.15s var(--ease-std), border-color 0.15s var(--ease-std);
 }
 .nx-side-btn:not(.is-active):hover { background: var(--color-hover); }
-.nx-side-btn.is-active { background: var(--color-hover); }
+.nx-side-btn.is-active { background: #eee6fa; color: var(--color-brand-violet); box-shadow: inset 2px 0 var(--color-brand-violet); }
 .nx-side-btn.is-search { border: 1px solid var(--color-hairline); }
 .nx-side-btn:focus-visible {
   outline: none;
@@ -243,8 +209,8 @@ body {
   gap: 6px;
   border-radius: 9999px;
   padding: 0 16px;
-  background: var(--color-lime);
-  color: var(--color-button-ink);
+  background: linear-gradient(115deg, var(--color-brand-violet), var(--color-brand-blue) 55%, var(--color-brand-cyan));
+  color: #fff;
   font-size: 14px;
   line-height: 18px;
   font-weight: 500;
@@ -495,10 +461,10 @@ body {
   initial-value: 0;
 }
 .nx-ask {
-  --ring-a: #aac2aa;
-  --ring-b: #bce6fa;
-  --ring-c: #f3bd77;
-  --ring-d: #c4f041;
+  --ring-a: var(--color-brand-violet);
+  --ring-b: var(--color-brand-cyan);
+  --ring-c: var(--color-brand-pink);
+  --ring-d: var(--color-brand-yellow);
   --ring: conic-gradient(from var(--nx-angle), var(--ring-a), var(--ring-b), var(--ring-c), var(--ring-d), var(--ring-a));
   position: relative;
   border-radius: 24px;
@@ -594,19 +560,19 @@ body {
   --field-speed: 4s;
   position: absolute;
   inset: -35%;
-  background: #e4f49a;
+  background: #e9cef7;
   filter: blur(var(--field-blur, 5px)) saturate(calc(1 + var(--lvl, 0) * 0.6));
   pointer-events: none;
   /* the base glides to a new brand tint every 0.2s */
   animation: nx-field-tint 1.2s linear infinite;
 }
 @keyframes nx-field-tint {
-  0%, 100% { background-color: #e4f49a; }
-  17% { background-color: #fcc3a6; }
-  33% { background-color: #c8ebfb; }
-  50% { background-color: #f7d6a3; }
-  67% { background-color: #cfe0cf; }
-  83% { background-color: #f0f9b8; }
+  0%, 100% { background-color: #e9cef7; }
+  17% { background-color: #f4c5ec; }
+  33% { background-color: #b6ecf1; }
+  50% { background-color: #f7ef9b; }
+  67% { background-color: #d0dcfb; }
+  83% { background-color: #f4dff8; }
 }
 .nx-field::before,
 .nx-field::after {
@@ -617,17 +583,17 @@ body {
 .nx-field::before {
   /* matches the logo: lime top-left, sky right, coral bottom, apricot bottom-right */
   background:
-    radial-gradient(36% 36% at 34% 36%, #cdf33a, transparent 75%),
-    radial-gradient(32% 32% at 70% 44%, #a9dcf7, transparent 80%),
-    radial-gradient(34% 30% at 46% 70%, #fb8a60, transparent 80%),
-    radial-gradient(18% 18% at 52% 50%, #f4fbd6, transparent 75%);
+    radial-gradient(36% 36% at 34% 36%, var(--color-brand-yellow), transparent 75%),
+    radial-gradient(32% 32% at 70% 44%, var(--color-brand-cyan), transparent 80%),
+    radial-gradient(34% 30% at 46% 70%, var(--color-brand-pink), transparent 80%),
+    radial-gradient(18% 18% at 52% 50%, var(--color-lime-light), transparent 75%);
   animation: nx-field-spin var(--field-speed) linear infinite;
 }
 .nx-field::after {
   background:
-    radial-gradient(24% 24% at 64% 64%, #f3bd77, transparent 75%),
-    radial-gradient(22% 22% at 30% 58%, #c4f041, transparent 75%),
-    radial-gradient(18% 18% at 60% 30%, #dff760, transparent 75%);
+    radial-gradient(24% 24% at 64% 64%, var(--color-brand-pink), transparent 75%),
+    radial-gradient(22% 22% at 30% 58%, var(--color-brand-yellow), transparent 75%),
+    radial-gradient(18% 18% at 60% 30%, var(--color-lime), transparent 75%);
   opacity: 0.8;
   animation: nx-field-spin calc(var(--field-speed) * 1.45) linear infinite reverse,
     nx-field-breathe calc(var(--field-speed) * 0.4) ease-in-out infinite alternate,
@@ -703,10 +669,10 @@ body {
 /* ── the orb ── */
 .nx-orb {
   --lvl: 0;
-  --ring-a: #aac2aa;
-  --ring-b: #bce6fa;
-  --ring-c: #f3bd77;
-  --ring-d: #c4f041;
+  --ring-a: var(--color-brand-violet);
+  --ring-b: var(--color-brand-cyan);
+  --ring-c: var(--color-brand-pink);
+  --ring-d: var(--color-brand-yellow);
   position: relative;
   flex: none;
   width: 76px;
@@ -721,8 +687,8 @@ body {
 .nx-orb:active { scale: 0.96; }
 .nx-orb:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 4px; }
 .is-thinking .nx-orb { animation-duration: 1.4s; }
-.is-needs-you .nx-orb { --ring-a: #f3bd77; --ring-b: #fa8e66; --ring-c: #fff3d9; --ring-d: #f3bd77; }
-.is-done .nx-orb { --ring-a: #c4f041; --ring-b: #dff760; --ring-c: #aac2aa; --ring-d: #c4f041; }
+.is-needs-you .nx-orb { --ring-a: var(--color-brand-pink); --ring-b: var(--color-coral); --ring-c: var(--color-tag-orange); --ring-d: var(--color-brand-pink); }
+.is-done .nx-orb { --ring-a: var(--color-brand-yellow); --ring-b: var(--color-lime); --ring-c: var(--color-brand-violet); --ring-d: var(--color-brand-yellow); }
 
 .nx-orb-glow {
   position: absolute;
@@ -750,7 +716,7 @@ body {
 .nx-orb-blob {
   position: absolute;
   inset: 12%;
-  background: radial-gradient(circle at 35% 30%, #f2f9cc 0%, #dff760 52%, #c4f041 100%);
+  background: radial-gradient(circle at 35% 30%, var(--color-lime-light) 0%, var(--color-lime) 52%, var(--color-brand-yellow) 100%);
   border-radius: 42% 58% 60% 40% / 45% 45% 55% 55%;
   scale: calc(0.9 + var(--lvl) * 0.5);
   transition: scale 0.09s linear;
@@ -842,7 +808,7 @@ body {
   from { scale: 0; rotate: -40deg; }
 }
 
-/* entrance sparks in the plate colours */
+/* entrance sparks in the background colours */
 .nx-orb-burst { position: absolute; left: 50%; top: 50%; pointer-events: none; }
 .nx-orb-burst > span {
   position: absolute;
@@ -851,10 +817,13 @@ body {
   width: 6px;
   height: 6px;
   border-radius: 9999px;
-  background: var(--c);
+  background: var(--color-brand-violet);
   opacity: 0;
   animation: nx-spark 0.8s var(--ease-out-expo) 0.18s both;
 }
+.nx-orb-burst > span:nth-child(4n + 2) { background: var(--color-brand-cyan); }
+.nx-orb-burst > span:nth-child(4n + 3) { background: var(--color-brand-pink); }
+.nx-orb-burst > span:nth-child(4n) { background: var(--color-brand-yellow); }
 @keyframes nx-spark {
   0% { opacity: 1; transform: rotate(var(--a)) translateY(-30px) scale(1.2); }
   100% { opacity: 0; transform: rotate(var(--a)) translateY(-70px) scale(0); }
@@ -928,7 +897,7 @@ body {
   height: 8px;
   flex: none;
   border-radius: 9999px;
-  background: #f03a23;
+  background: var(--color-brand-red);
 }
 .nx-live-dot::after {
   content: "";
@@ -984,10 +953,10 @@ body {
   place-items: center;
   overflow: hidden;
   background:
-    radial-gradient(40% 60% at 0% 0%, #bce6fa, transparent 70%),
-    radial-gradient(40% 60% at 100% 0%, #fa8e66, transparent 70%),
-    radial-gradient(40% 60% at 0% 100%, #aac2aa, transparent 70%),
-    radial-gradient(40% 60% at 100% 100%, #f3bd77, transparent 70%),
+    radial-gradient(40% 60% at 0% 0%, var(--color-brand-cyan), transparent 70%),
+    radial-gradient(40% 60% at 100% 0%, var(--color-coral), transparent 70%),
+    radial-gradient(40% 60% at 0% 100%, var(--color-brand-violet), transparent 70%),
+    radial-gradient(40% 60% at 100% 100%, var(--color-brand-pink), transparent 70%),
     #f0f0f0;
 }
 .is-floating .nx-orb { cursor: pointer; }
@@ -1072,7 +1041,7 @@ body {
   color: var(--color-label-3);
   transition: background-color 0.4s var(--ease-std);
 }
-.nx-install-status.is-connected { background: #f4fbd6; box-shadow: inset 0 0 0 1px #dff760; color: var(--color-label-2); }
+.nx-install-status.is-connected { background: var(--color-lime-light); box-shadow: inset 0 0 0 1px var(--color-lime); color: var(--color-label-2); }
 
 /* "get the floating ball" pill in the ball's panel */
 .nx-orb-install {

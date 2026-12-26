@@ -45,8 +45,8 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(cfg: Config, providers: Providers) -> Result<Arc<Self>> {
-        let store = Store::open(&cfg.data_dir)?;
+    pub async fn new(cfg: Config, providers: Providers) -> Result<Arc<Self>> {
+        let store = Store::open(&cfg.data_dir, cfg.database_url.as_deref()).await?;
         let (events, _) = broadcast::channel(512);
         Ok(Arc::new(Self {
             cfg,
@@ -60,17 +60,21 @@ impl App {
 
     // ── projects ──
 
-    /// Read fresh from the registry file each time, so edits apply without a restart.
+    /// Prefer the shared environment registry, with the original file as a fallback.
     pub fn projects(&self) -> Result<Vec<Project>> {
-        let raw = fs::read(&self.cfg.projects_file).with_context(|| {
-            format!(
-                "reading the project registry at {} (copy nextoris.projects.example.json to start)",
-                self.cfg.projects_file.display()
-            )
-        })?;
-        let mut list = serde_json::from_slice::<ProjectsFile>(&raw)
-            .context("nextoris.projects.json is not valid")?
-            .projects;
+        let mut list = if let Some(json) = &self.cfg.projects_json {
+            serde_json::from_str::<Vec<Project>>(json).context("NEXTORIS_PROJECTS_JSON is not valid")?
+        } else {
+            let raw = fs::read(&self.cfg.projects_file).with_context(|| {
+                format!(
+                    "reading the project registry at {} (copy nextoris.projects.example.json to start)",
+                    self.cfg.projects_file.display()
+                )
+            })?;
+            serde_json::from_slice::<ProjectsFile>(&raw)
+                .context("nextoris.projects.json is not valid")?
+                .projects
+        };
         for (i, p) in list.iter_mut().enumerate() {
             if p.color.is_empty() {
                 p.color = PALETTE[i % PALETTE.len()].to_string();
@@ -85,36 +89,44 @@ impl App {
 
     // ── tasks and chats ──
 
+    fn with_store<T>(&self, action: impl FnOnce(&mut Store) -> T) -> T {
+        tokio::task::block_in_place(|| action(&mut self.store.lock().unwrap()))
+    }
+
     pub fn tasks(&self) -> Vec<Task> {
-        self.store.lock().unwrap().tasks()
+        self.with_store(|store| store.tasks())
     }
 
     pub fn task(&self, id: &str) -> Option<Task> {
-        self.store.lock().unwrap().task(id)
+        self.with_store(|store| store.task(id))
     }
 
     pub fn chat(&self, id: &str) -> Vec<ChatItem> {
-        self.store.lock().unwrap().chat(id)
+        self.with_store(|store| store.chat(id))
     }
 
     pub fn shots_dir(&self) -> PathBuf {
-        self.store.lock().unwrap().shots_dir()
+        self.with_store(|store| store.shots_dir())
     }
 
     /// Save a task and tell every open web app.
-    pub fn save_task(&self, task: &Task) {
-        if let Err(e) = self.store.lock().unwrap().put_task(task.clone()) {
-            tracing::error!("saving task {}: {e:#}", task.id);
-        }
+    pub fn save_task(&self, task: &Task) -> Result<()> {
+        self.with_store(|store| store.put_task(task.clone()))?;
         let _ = self.events.send(Event::Task { task: task.clone() });
+        Ok(())
     }
 
     /// Add or replace a chat item and tell every open web app.
     pub fn put_item(&self, task_id: &str, item: ChatItem) {
-        if let Err(e) = self.store.lock().unwrap().put_item(task_id, item.clone()) {
+        if let Err(e) = self.save_item(task_id, item) {
             tracing::error!("saving chat of {task_id}: {e:#}");
         }
+    }
+
+    pub fn save_item(&self, task_id: &str, item: ChatItem) -> Result<()> {
+        self.with_store(|store| store.put_item(task_id, item.clone()))?;
         let _ = self.events.send(Event::Item { task_id: task_id.to_string(), item });
+        Ok(())
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {

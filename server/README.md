@@ -14,7 +14,7 @@ claude                                           # once: sign in, then exit
 
 # 2. projects
 cd ~/Nextoris
-cp nextoris.projects.example.json nextoris.projects.json   # list your projects and their folders
+cp .env.example .env                                     # set NEXTORIS_PROJECTS_JSON with your project paths
 
 # 3. server
 cd server
@@ -28,7 +28,13 @@ Check it: `curl http://<server-ip>:8787/api/health`.
 
 ## Connect the web app
 
-In the repo root `.env.local`:
+Set `DATABASE_URL` in the repo root `.env` to persist tasks and chats in
+PostgreSQL. The Rust server applies [the task history schema](migrations/001_task_history.sql)
+and imports any existing JSON history once, without overwriting existing rows.
+If the web app is started before the Rust server, apply the SQL migration first.
+Screenshots remain in the configured data directory.
+
+In the repo root `.env`:
 
 ```bash
 NEXT_PUBLIC_NEXTORIS_API=http://<server-ip>:8787
@@ -37,8 +43,9 @@ NEXT_PUBLIC_NEXTORIS_TOKEN=<same token as server/.env>
 
 Restart `npm run dev` (these values are baked in at build time). Add the web
 app's address to `NEXTORIS_CORS_ORIGINS` in `server/.env` if you open it by IP,
-e.g. `http://192.168.1.20:3000`. Leave `NEXT_PUBLIC_NEXTORIS_API` empty to run
-the UI on the mock agent instead.
+e.g. `http://192.168.1.20:3000`. Restart the Rust server after changing
+`NEXTORIS_PROJECTS_JSON`. Existing installations can still use
+`NEXTORIS_PROJECTS` to point to a JSON registry file.
 
 ## Keep it running (systemd)
 

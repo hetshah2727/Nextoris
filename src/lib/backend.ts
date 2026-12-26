@@ -1,14 +1,14 @@
 import type { ChatItem, Project, Task } from "./types";
 
 // Client for the Rust server in server/ (see server/ARCHITECTURE.md).
-// When NEXT_PUBLIC_NEXTORIS_API is unset the app keeps running on the mock
-// agent, so the UI still works without a server.
+// Without a Rust server URL, the web app can still list the configured projects.
 //
 // NEXT_PUBLIC_ values are inlined into the browser bundle at build time, so
 // they must be read with their literal names.
 
 const BASE = (process.env.NEXT_PUBLIC_NEXTORIS_API ?? "").replace(/\/+$/, "");
 const TOKEN = process.env.NEXT_PUBLIC_NEXTORIS_TOKEN ?? "";
+const WEB_BASE = process.env.NEXT_PUBLIC_NEXTORIS_BASE_PATH ?? "";
 
 export const backendEnabled = BASE !== "";
 
@@ -27,12 +27,12 @@ export class BackendError extends Error {
   }
 }
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
+async function call<T>(path: string, init?: RequestInit, base = BASE): Promise<T> {
+  const res = await fetch(`${base}${path}`, {
     ...init,
     headers: {
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
-      ...(TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}),
+      ...(TOKEN && base === BASE ? { Authorization: `Bearer ${TOKEN}` } : {}),
       ...init?.headers,
     },
   });
@@ -59,9 +59,17 @@ function absolutize(item: ChatItem): ChatItem {
 }
 
 export const backend = {
-  projects: () => call<Project[]>("/api/projects"),
-  tasks: () => call<Task[]>("/api/tasks"),
+  async projects() {
+    const res = await fetch(`${WEB_BASE}/api/projects/`);
+    if (!res.ok) throw new BackendError("Could not load the configured projects.", res.status);
+    const projects = (await res.json()) as Project[];
+    return projects.length || !backendEnabled ? projects : call<Project[]>("/api/projects");
+  },
+  tasks: () => backendEnabled ? call<Task[]>("/api/tasks") : call<Task[]>("/api/tasks/", undefined, WEB_BASE),
   async task(id: string) {
+    if (!backendEnabled) {
+      return call<{ task: Task; items: ChatItem[] }>(`/api/tasks/?id=${encodeURIComponent(id)}`, undefined, WEB_BASE);
+    }
     const r = await call<{ task: Task; items: ChatItem[] }>(`/api/tasks/${encodeURIComponent(id)}`);
     return { task: r.task, items: r.items.map(absolutize) };
   },

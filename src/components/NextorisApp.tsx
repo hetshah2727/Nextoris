@@ -2,21 +2,18 @@
 
 import { ArrowLeft, Check, Mic, MonitorUp, Plus, Puzzle, Square } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { mockActivity, mockChats, mockProjects, mockTasks } from "@/lib/mock";
 import { backend, backendEnabled, type ServerEvent } from "@/lib/backend";
-import { resumeMockTask, runMockTask, uid, type MockRunHandlers } from "@/lib/mockAgent";
-import type { ChatItem, Project, Task, TaskStatus, View } from "@/lib/types";
+import type { ChatItem, Project, Task, View } from "@/lib/types";
 import { useAgentSession } from "@/lib/useAgentSession";
 import { useVoice } from "@/lib/useVoice";
 import type { OrbState } from "./AgentBall";
 import { AgentDock } from "./AgentDock";
 import { useBallExtension } from "@/lib/useBallExtension";
 import { InstallExtension } from "./InstallExtension";
-import { Plates } from "./Plates";
 import { useWakeWord } from "@/lib/useWakeWord";
 import { playWakeChime } from "@/lib/wakeWord";
 import { Composer } from "./Composer";
-import { ActivityCard, RecentTasks, SpeakCard, TaskTimeline } from "./HomeCards";
+import { RecentTasks, SpeakCard, TaskTimeline } from "./HomeCards";
 import { PreviewPanel } from "./PreviewPanel";
 import { Sidebar } from "./Sidebar";
 import { Thread } from "./Thread";
@@ -69,26 +66,20 @@ function Bars({ seed }: { seed: string }) {
 const NO_PROJECT: Project = { id: "", name: "No project", aliases: [], type: "frontend", color: "var(--color-gray-8)" };
 
 export default function NextorisApp() {
-  // with a server (NEXT_PUBLIC_NEXTORIS_API) everything comes from it; otherwise mock data
-  const [projects, setProjects] = useState<Project[]>(backendEnabled ? [] : mockProjects);
-  const [tasks, setTasks] = useState<Task[]>(backendEnabled ? [] : mockTasks);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
   const [view, setView] = useState<View>("home");
   const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
   // one conversation per task; the thread shows the open task's chat
-  const [chats, setChats] = useState<Record<string, ChatItem[]>>(backendEnabled ? {} : mockChats);
+  const [chats, setChats] = useState<Record<string, ChatItem[]>>({});
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const items = (activeTaskId && chats[activeTaskId]) || [];
-  const editChat = (taskId: string, fn: (xs: ChatItem[]) => ChatItem[]) =>
-    setChats((c) => ({ ...c, [taskId]: fn(c[taskId] ?? []) }));
-  const [busy, setBusy] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [toast, setToast] = useState<ToastData | null>(null);
 
   const [flash, setFlash] = useState<"done" | "needs-you" | null>(null);
   const [lastCommand, setLastCommand] = useState("");
 
-  const cancelRef = useRef<(() => void) | null>(null);
-  const current = useRef<{ taskId: string; prompt: string; project: Project } | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const voiceStartRef = useRef<() => void>(() => {});
   const ballPresentRef = useRef(false);
@@ -109,13 +100,11 @@ export default function NextorisApp() {
     onError: (msg) => setToast({ variant: "dark", title: "Can't share a tab", body: msg, action: { label: "OK", onClick: () => setToast(null) } }),
   });
 
-  useEffect(() => () => cancelRef.current?.(), []);
-
   const project = projects.find((p) => p.id === projectId) ?? projects[0] ?? NO_PROJECT;
   const activeTask = activeTaskId ? tasks.find((t) => t.id === activeTaskId) : undefined;
   // with the server, several projects can work at once: only the open chat's task blocks the composer
-  const working = backendEnabled ? tasks.some((t) => t.status === "running") : busy;
-  const composerBusy = backendEnabled ? activeTask?.status === "running" : busy;
+  const working = tasks.some((t) => t.status === "running");
+  const composerBusy = activeTask?.status === "running";
 
   const showError = (title: string, e: unknown) =>
     setToast({ variant: "dark", title, body: e instanceof Error ? e.message : String(e), action: { label: "OK", onClick: () => setToast(null) } });
@@ -132,13 +121,12 @@ export default function NextorisApp() {
   }, [activeTaskId]);
 
   useEffect(() => {
-    if (!backendEnabled) return;
     const load = async () => {
       try {
-        const [ps, ts] = await Promise.all([backend.projects(), backend.tasks()]);
+        const ps = await backend.projects();
         setProjects(ps);
         setProjectId((id) => (ps.some((p) => p.id === id) ? id : (ps[0]?.id ?? "")));
-        setTasks(ts);
+        setTasks(await backend.tasks());
         const open = activeRef.current;
         if (open) {
           const { items } = await backend.task(open);
@@ -165,119 +153,56 @@ export default function NextorisApp() {
       setTasks((ts) => (ts.some((x) => x.id === t.id) ? ts.map((x) => (x.id === t.id ? t : x)) : [t, ...ts]));
       if (prev?.status === "running" && t.status !== "running") notifyRef.current(t);
     };
-    return backend.subscribe(onEvent);
+    if (backendEnabled) return backend.subscribe(onEvent);
   }, []);
-
-
-  const setTaskStatus = (id: string, status: TaskStatus, summary?: string) =>
-    setTasks((ts) => ts.map((t) => (t.id === id ? { ...t, status, summary: summary ?? t.summary } : t)));
-
-  // writes go to the chat of the task that is running, even if another chat is open
-  const handlers = (taskId: string): MockRunHandlers => ({
-    push: (item) => editChat(taskId, (xs) => [...xs, item]),
-    update: (id, patch) => editChat(taskId, (xs) => xs.map((x) => (x.id === id ? ({ ...x, ...patch } as ChatItem) : x))),
-    finish: (summary) => {
-      const c = current.current;
-      if (!c) return;
-      setTaskStatus(c.taskId, "done", summary);
-      setBusy(false);
-      setFlash("done");
-      clearTimeout(flashTimer.current);
-      flashTimer.current = setTimeout(() => setFlash(null), 2400);
-      setToast({
-        variant: "light",
-        title: "Task finished",
-        body: `${c.project.name}: ${c.prompt}`,
-        action: { label: "Review", onClick: () => (setPreviewOpen(true), setToast(null)) },
-      });
-    },
-    needsUser: () => {
-      const c = current.current;
-      if (!c) return;
-      setTaskStatus(c.taskId, "needs-you");
-      setBusy(false);
-      clearTimeout(flashTimer.current);
-      setFlash("needs-you");
-      setToast({
-        variant: "dark",
-        eyebrow: c.project.name,
-        title: "Nextoris needs you",
-        body: "Claude asked something only you can answer. Pick an option in the chat.",
-        action: { label: "Got it", onClick: () => setToast(null) },
-      });
-    },
-  });
 
   const send = useCallback(
     async (text: string) => {
+      if (!backendEnabled) {
+        showError("Nextoris server is offline", new Error("Connect the backend to start a project task."));
+        return;
+      }
       // a message inside an open task's chat continues that task, unless it names another project
       const open = activeTaskId ? tasks.find((t) => t.id === activeTaskId) : undefined;
       const named = detectProject(text, projects);
       const cont = open && (!named || named.id === open.projectId) ? open : undefined;
-      const target = cont ? projects.find((p) => p.id === cont.projectId)! : (named ?? project);
+      const target = cont ? projects.find((p) => p.id === cont.projectId) : (named ?? project);
+      if (!target?.id) {
+        showError("Choose a project", new Error("Select a configured project before starting a task."));
+        return;
+      }
       if (target.id !== projectId) setProjectId(target.id);
       setView("home");
       setLastCommand(text);
       setFlash(null);
       // while a tab is shared, attach what it shows right now as context
       const screenshot = session.phase === "on" ? await session.captureFrame() : undefined;
-      if (backendEnabled) {
-        try {
-          const t = await backend.send({
-            text,
-            projectId: target.id || undefined,
-            taskId: cont?.id,
-            screenshot,
-            tabLabel: screenshot ? session.tabLabel : undefined,
-          });
-          setTasks((ts) => (ts.some((x) => x.id === t.id) ? ts.map((x) => (x.id === t.id ? t : x)) : [t, ...ts]));
-          setActiveTaskId(t.id);
-        } catch (e) {
-          showError("Couldn't start that", e);
-        }
-        return;
+      try {
+        const t = await backend.send({
+          text,
+          projectId: target.id,
+          taskId: cont?.id,
+          screenshot,
+          tabLabel: screenshot ? session.tabLabel : undefined,
+        });
+        setTasks((ts) => (ts.some((x) => x.id === t.id) ? ts.map((x) => (x.id === t.id ? t : x)) : [t, ...ts]));
+        setActiveTaskId(t.id);
+      } catch (e) {
+        showError("Couldn't start that", e);
       }
-      const taskId = cont?.id ?? uid("t");
-      current.current = { taskId, prompt: text, project: target };
-      if (cont) setTaskStatus(taskId, "running");
-      else setTasks((ts) => [{ id: taskId, projectId: target.id, prompt: text, status: "running", createdAt: Date.now() }, ...ts]);
-      setActiveTaskId(taskId);
-      editChat(taskId, (xs) => [...xs, { kind: "user", id: uid("u"), text, screenshot, tabLabel: screenshot ? session.tabLabel : undefined }]);
-      setBusy(true);
-      cancelRef.current?.();
-      cancelRef.current = runMockTask(text, target, handlers(taskId));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [projects, project, projectId, tasks, activeTaskId, session.phase, session.tabLabel, session.captureFrame],
   );
 
   const answer = (questionId: string, option: string) => {
-    if (backendEnabled) {
-      if (!activeTaskId) return;
-      setToast(null);
-      setFlash(null);
-      backend.answer(activeTaskId, questionId, option).catch((e) => showError("Couldn't send the answer", e));
-      return;
-    }
-    const task = tasks.find((t) => t.id === activeTaskId);
-    const p = task && projects.find((x) => x.id === task.projectId);
-    if (!task || !p) return;
-    editChat(task.id, (xs) => xs.map((x) => (x.id === questionId && x.kind === "question" ? { ...x, answer: option, answeredBy: "user" } : x)));
-    current.current = { taskId: task.id, prompt: task.prompt, project: p };
-    setTaskStatus(task.id, "running");
-    setBusy(true);
+    if (!activeTaskId) return;
     setToast(null);
     setFlash(null);
-    cancelRef.current?.();
-    cancelRef.current = resumeMockTask(task.prompt, p, handlers(task.id));
+    backend.answer(activeTaskId, questionId, option).catch((e) => showError("Couldn't send the answer", e));
   };
 
   const newChat = () => {
-    // server tasks keep running in the background; only the mock run is tied to the view
-    if (!backendEnabled) {
-      cancelRef.current?.();
-      setBusy(false);
-    }
     setActiveTaskId(null);
     setView("home");
   };
@@ -285,10 +210,6 @@ export default function NextorisApp() {
   // Merge / Undo on the result card, Stop in the header
   const review = (action: "merge" | "undo") => {
     if (!activeTaskId) return;
-    if (!backendEnabled) {
-      setToast({ variant: "dark", title: "Demo mode", body: "Connect the Nextoris server to merge or undo real changes.", action: { label: "OK", onClick: () => setToast(null) } });
-      return;
-    }
     backend[action](activeTaskId)
       .then((t) => setTasks((ts) => ts.map((x) => (x.id === t.id ? t : x))))
       .catch((e) => showError(action === "merge" ? "Couldn't merge" : "Couldn't undo", e));
@@ -304,11 +225,10 @@ export default function NextorisApp() {
     setActiveTaskId(t.id);
     setProjectId(t.projectId);
     setView("home");
-    if (backendEnabled)
-      backend
-        .task(t.id)
-        .then(({ items }) => setChats((c) => ({ ...c, [t.id]: items })))
-        .catch((e) => showError("Couldn't load that chat", e));
+    backend
+      .task(t.id)
+      .then(({ items }) => setChats((c) => ({ ...c, [t.id]: items })))
+      .catch((e) => showError("Couldn't load that chat", e));
   };
   const openChatRef = useRef(openChat);
   useEffect(() => {
@@ -423,8 +343,6 @@ export default function NextorisApp() {
 
   return (
     <div className="nx-stage">
-      <Plates />
-
       <div className="nx-window">
         <div className="nx-canvas">
           <Sidebar
@@ -490,7 +408,6 @@ export default function NextorisApp() {
                       <Greeting text={`${greeting()}, ${USER_NAME}`} />
                       <div className="grid gap-6 md:grid-cols-[301fr_356fr]">
                         <SpeakCard projects={projects} projectId={projectId} onProject={setProjectId} onSpeak={onSpeak} listening={voice.listening} />
-                        <ActivityCard activity={mockActivity} />
                       </div>
                       <RecentTasks tasks={tasks} projects={projects} onChat={openChat} />
                     </div>

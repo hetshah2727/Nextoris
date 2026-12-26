@@ -4,13 +4,15 @@ use anyhow::{bail, Context, Result};
 
 /// Everything the server reads from the environment (or `server/.env`).
 /// See `.env.example` for what each value does.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Config {
     pub bind: SocketAddr,
     /// Shared secret the web app sends as `Authorization: Bearer …` (or `?token=` on the WebSocket).
     pub token: String,
     pub projects_file: PathBuf,
+    pub projects_json: Option<String>,
     pub data_dir: PathBuf,
+    pub database_url: Option<String>,
     pub cors_origins: Vec<String>,
     pub claude: ClaudeConfig,
     pub providers: ProviderConfig,
@@ -90,7 +92,9 @@ impl Config {
             projects_file: var("NEXTORIS_PROJECTS")
                 .unwrap_or_else(|| "../nextoris.projects.json".into())
                 .into(),
+            projects_json: var("NEXTORIS_PROJECTS_JSON"),
             data_dir: var("NEXTORIS_DATA_DIR").unwrap_or_else(|| "./data".into()).into(),
+            database_url: var("DATABASE_URL"),
             cors_origins: var("NEXTORIS_CORS_ORIGINS")
                 .unwrap_or_else(|| "http://localhost:3000".into())
                 .split(',')

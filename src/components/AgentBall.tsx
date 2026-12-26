@@ -148,7 +148,7 @@ export function AgentBall({ orbRef, ...p }: AgentBallProps) {
           <span className="nx-orb-ring" />
           <span className="nx-orb-burst" aria-hidden="true">
             {Array.from({ length: 12 }, (_, i) => (
-              <span key={i} style={{ "--a": `${i * 30}deg`, "--c": ["#aac2aa", "#bce6fa", "#f3bd77", "#c4f041"][i % 4] } as React.CSSProperties} />
+              <span key={i} style={{ "--a": `${i * 30}deg` } as React.CSSProperties} />
             ))}
           </span>
         </button>

@@ -38,7 +38,7 @@ export function InstallExtension({ connected, onClose }: { connected: boolean; o
       title: "Download the extension",
       done: downloaded,
       body: (
-        <a href="/api/extension" download onClick={() => setDownloaded(true)} className="nx-btn-lime mt-2 w-fit">
+        <a href={`${process.env.NEXT_PUBLIC_NEXTORIS_BASE_PATH ?? ""}/api/extension/`} download onClick={() => setDownloaded(true)} className="nx-btn-lime mt-2 w-fit">
           <Download size={15} /> nextoris-ball.zip
         </a>
       ),

@@ -6,15 +6,17 @@ Voice and chat agent that edits your projects using Claude.
 
 ```bash
 npm install
-cp .env.example .env.local                                   # fill in your name
-cp nextoris.projects.example.json nextoris.projects.json     # add real project paths
+cp .env.example .env                                         # fill in your name and project paths
 npm run dev                                                  # http://localhost:3000
 ```
 
 The backend is the Rust server in [`server/`](server/README.md): it runs Claude Code in your
 project folders, one git branch per task, and streams progress to the UI. Set
-`NEXT_PUBLIC_NEXTORIS_API` and `NEXT_PUBLIC_NEXTORIS_TOKEN` in `.env.local` to connect to it;
-without them the UI runs on the mock agent. Architecture: [`server/ARCHITECTURE.md`](server/ARCHITECTURE.md).
+`NEXT_PUBLIC_NEXTORIS_API` and `NEXT_PUBLIC_NEXTORIS_TOKEN` in `.env` to connect to it.
+The Projects view can read `NEXTORIS_PROJECTS_JSON` in `.env` before the agent is connected.
+Set `DATABASE_URL` in the same file to store task history and chats in PostgreSQL.
+The web app can display saved history while the agent is offline.
+See [`server/ARCHITECTURE.md`](server/ARCHITECTURE.md) for the architecture.
 
 Voice input needs Chrome or Edge, on `localhost` or HTTPS (for remote use: `tailscale serve`).
 

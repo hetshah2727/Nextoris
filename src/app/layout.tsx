@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist_Mono, Inter_Tight } from "next/font/google";
+import { MorphingShaderBackground } from "@/components/MorphingShaderBackground";
 import "./globals.css";
 
 // Inter Tight: closest free match to the reference grotesk (see globals.css)
@@ -22,7 +23,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" data-nextoris-app="" className={`${interTight.variable} ${geistMono.variable} h-full`}>
-      <body className="h-full overflow-hidden">{children}</body>
+      <body className="isolate h-full overflow-hidden">
+        <MorphingShaderBackground />
+        {children}
+      </body>
     </html>
   );
 }

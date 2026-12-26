@@ -1,10 +1,11 @@
 "use client";
 
-import { ChevronDown, MessageCircle } from "lucide-react";
+import { MessageCircle } from "lucide-react";
 import clsx from "clsx";
 import { useId } from "react";
 import type { Project, Task } from "@/lib/types";
 import { StatusPill } from "./StatusPill";
+import { ProjectPicker } from "./ProjectPicker";
 
 /* ───────── Speak card ───────── */
 
@@ -28,7 +29,7 @@ function GrainGlow() {
     <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
       <svg className="absolute -top-px -right-[75px] h-[273px] w-[290px] max-w-none" viewBox="0 0 400 377" preserveAspectRatio="none" overflow="visible" fill="none" aria-hidden="true">
         <g opacity="0.2" filter={`url(#${id})`}>
-          <path d="M334 196c4 72-58 128-132 128-70 0-124-26-124-78 0-34 150 14 186-8C150 214 30 70 70 56c120 30 258 44 264 140Z" fill="#DFF760" />
+          <path d="M334 196c4 72-58 128-132 128-70 0-124-26-124-78 0-34 150 14 186-8C150 214 30 70 70 56c120 30 258 44 264 140Z" fill="var(--color-lime)" />
         </g>
         <defs>
           <filter id={id} x="0" y="0" width="400" height="377" filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
@@ -59,16 +60,7 @@ export function SpeakCard({
       <GrainGlow />
       <div className="relative flex items-center justify-between">
         <span className="text-note text-label-2">Talk to Nextoris</span>
-        <label className="nx-text-btn relative flex cursor-pointer items-center gap-1 text-note">
-          <select value={projectId} onChange={(e) => onProject(e.target.value)} aria-label="Project" className="max-w-[160px] cursor-pointer appearance-none truncate bg-transparent pr-4 text-right outline-none">
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <ChevronDown size={14} strokeWidth={1.714} className="pointer-events-none absolute right-0" />
-        </label>
+        <ProjectPicker projects={projects} projectId={projectId} onProject={onProject} label="Project for voice" align="end" />
       </div>
       <button type="button" onClick={onSpeak} title={listening ? "Stop" : "Speak"} className={clsx("nx-start", listening && "is-live")}>
         <StartBlob />

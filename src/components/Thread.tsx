@@ -43,7 +43,7 @@ export function Thread({ items, projects, onAnswer, onReview, onMerge, onUndo, o
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={it.screenshot} alt="Shared tab when you asked" className="aspect-video w-full object-cover object-top" />
                     <figcaption className="flex items-center gap-1.5 px-2.5 py-1.5 text-micro text-label-3">
-                      <span className="size-1.5 rounded-full bg-[#f03a23]" />
+                      <span className="size-1.5 rounded-full bg-brand-red" />
                       <span className="truncate">Screen context · {it.tabLabel}</span>
                     </figcaption>
                   </figure>
