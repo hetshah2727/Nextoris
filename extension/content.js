@@ -42,7 +42,7 @@
 
   /* ─────────────── ball (any other page) ─────────────── */
   function ball() {
-    const ORB = 76;
+    const ORB = 40;
     const MARGIN = 28;
     const LABELS = {
       connecting: "Pick a tab to share…",

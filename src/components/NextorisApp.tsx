@@ -81,6 +81,7 @@ export default function NextorisApp() {
 
   const [flash, setFlash] = useState<"done" | "needs-you" | null>(null);
   const [lastCommand, setLastCommand] = useState("");
+  const [sharedAgentReply, setSharedAgentReply] = useState("");
   const [conversationUntil, setConversationUntil] = useState(0);
 
   const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -221,6 +222,7 @@ export default function NextorisApp() {
       if (target.id !== projectId) setProjectId(target.id);
       setView("home");
       setLastCommand(text);
+      setSharedAgentReply("");
       setFlash(null);
       if (session.phase === "on") setConversationUntil(Date.now() + 2 * 60_000);
       if (session.phase === "on") speakReply("Okay, let me check that.");
@@ -242,7 +244,10 @@ export default function NextorisApp() {
           const { items: updatedItems } = await backend.task(t.id);
           setChats((chats) => ({ ...chats, [t.id]: updatedItems }));
           const reply = [...updatedItems].reverse().find((item) => item.kind === "nextoris");
-          if (reply?.kind === "nextoris" && session.phase === "on") speakReply(reply.text);
+          if (reply?.kind === "nextoris") {
+            setSharedAgentReply(reply.text);
+            if (session.phase === "on") speakReply(reply.text);
+          }
         } catch {
           if (session.phase === "on") speakReply("Your request was sent. I'm working on it.");
         }
@@ -431,7 +436,7 @@ export default function NextorisApp() {
         : working
           ? "thinking"
           : (flash ?? "idle");
-  const orbTranscript = voice.listening ? voice.interim : wake.active ? wake.interim : working || flash ? lastCommand : "";
+  const orbTranscript = voice.listening ? voice.interim : wake.active ? wake.interim : speaking ? sharedAgentReply : working || flash ? lastCommand : "";
   const idleLabel = transcribing ? "Understanding your request…" : speaking ? "Nextoris is replying…" : wakeEnabled
     ? wake.error ? "Microphone unavailable — open Nextoris" : wake.listening ? "Say “Hey Nextoris”" : "Starting microphone…"
     : undefined;

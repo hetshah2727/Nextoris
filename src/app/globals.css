@@ -653,7 +653,7 @@ body {
 /* In-app the ball alone is the footprint, so it sits exactly in its corner.
    The panel opens toward the screen centre, lined up with the ball's outer
    edge (bottom corners: grows upward; top corners: grows downward). */
-.nx-orb-row { position: relative; width: 76px; height: 76px; }
+.nx-orb-row { position: relative; width: 40px; height: 40px; }
 .nx-orb-row > .nx-orb-panel { position: absolute; bottom: 0; left: calc(100% + 12px); }
 .panel-left .nx-orb-row > .nx-orb-panel { left: auto; right: calc(100% + 12px); }
 .at-top .nx-orb-row > .nx-orb-panel { bottom: auto; top: 0; }
@@ -675,8 +675,8 @@ body {
   --ring-d: var(--color-brand-yellow);
   position: relative;
   flex: none;
-  width: 76px;
-  height: 76px;
+  width: 40px;
+  height: 40px;
   border-radius: 9999px;
   cursor: grab;
   touch-action: none;

@@ -6,7 +6,7 @@ import { useMicLevel } from "@/lib/useMicLevel";
 import { AgentBall, type OrbState } from "./AgentBall";
 
 // In-app the ball is the whole footprint; panel and bubble are overlays.
-const ORB = 76;
+const ORB = 40;
 const SHELL_W = ORB;
 const MARGIN = 28;
 
