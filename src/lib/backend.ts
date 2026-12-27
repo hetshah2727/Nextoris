@@ -1,4 +1,5 @@
 import type { ChatItem, Project, Task } from "./types";
+import type { ResponseStyle } from "./responseLearning";
 
 // Client for the Rust server in server/ (see server/ARCHITECTURE.md).
 // Without a Rust server URL, the web app can still list the configured projects.
@@ -29,7 +30,10 @@ export class BackendError extends Error {
 }
 
 async function call<T>(path: string, init?: RequestInit, base = API_BASE): Promise<T> {
-  const res = await fetch(`${base}${path}`, {
+  // The home server requires trailing slashes; avoid leaking its base path via redirects.
+  const [pathname, query] = path.split("?", 2);
+  const requestPath = !BASE ? `${pathname.replace(/\/+$/, "")}/${query === undefined ? "" : `?${query}`}` : path;
+  const res = await fetch(`${base}${requestPath}`, {
     ...init,
     headers: {
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
@@ -74,7 +78,7 @@ export const backend = {
     const r = await call<{ task: Task; items: ChatItem[] }>(`/api/tasks/${encodeURIComponent(id)}`);
     return { task: r.task, items: r.items.map(absolutize) };
   },
-  send: (body: { text: string; projectId?: string; taskId?: string; screenshot?: string; tabLabel?: string; pageUrl?: string }) =>
+  send: (body: { text: string; projectId?: string; taskId?: string; screenshot?: string; tabLabel?: string; pageUrl?: string; browserTranscript?: string; responseStyle?: ResponseStyle }) =>
     post<Task>("/api/tasks", body),
   answer: (taskId: string, questionId: string, option: string) =>
     post<Task>(`/api/tasks/${encodeURIComponent(taskId)}/answer`, { questionId, option }),

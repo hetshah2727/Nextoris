@@ -840,17 +840,16 @@ body {
   background: rgb(255 255 255 / 0.96);
   box-shadow: 0 0 19px rgb(0 0 0 / 0.25), inset 0 0 0 1px rgb(141 141 141 / 0.3);
   opacity: 0;
+  visibility: hidden;
   translate: 10px 0;
   filter: blur(2.5px);
   pointer-events: none;
   transition: opacity 0.2s var(--ease-in-std), translate 0.2s var(--ease-in-std), filter 0.2s var(--ease-in-std);
 }
 .panel-left .nx-orb-panel { translate: -10px 0; }
-.nx-orb-shell:hover .nx-orb-panel,
-.nx-orb-shell:focus-within .nx-orb-panel,
-.is-connecting .nx-orb-panel,
-.is-floating .nx-orb-panel {
+.nx-orb-shell.is-panel-open .nx-orb-panel {
   opacity: 1;
+  visibility: visible;
   translate: 0 0;
   filter: none;
   pointer-events: auto;
@@ -943,7 +942,90 @@ body {
 .nx-orb-shell:not(.panel-left) .nx-orb-bubble { right: auto; left: 0; }
 /* in-app the panel and the bubble would overlap: the panel wins while open */
 .nx-orb-bubble { transition: opacity 0.2s var(--ease-in-std); }
-.nx-orb-shell:not(.is-floating):is(:hover, :focus-within) .nx-orb-bubble { opacity: 0; }
+.nx-orb-shell:not(.is-floating).is-panel-open .nx-orb-bubble { opacity: 0; }
+
+/* Full task conversation, shared by the app, PiP and extension ball. */
+.nx-orb-shell.is-chat-open .nx-orb-panel {
+  width: min(320px, calc(100vw - 110px));
+  max-height: calc(100dvh - 72px);
+}
+.nx-orb-shell.is-panel-open.is-chat-open .nx-orb-bubble { display: none; }
+.nx-ball-chat-toggle {
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid #dedede;
+  border-radius: 8px;
+  background: #f7f7f7;
+  color: #333;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.nx-ball-chat {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 8px;
+  text-align: left;
+  color: #242424;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.nx-ball-chat[hidden] { display: none; }
+.nx-ball-chat p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.nx-ball-chat-title { max-height: 60px; overflow: auto; font-weight: 600; }
+.nx-ball-chat-log {
+  height: 220px;
+  min-height: 60px;
+  max-height: max(80px, calc(100dvh - 330px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.nx-ball-message {
+  margin: 0 0 10px;
+  padding: 10px;
+  border: 1px solid #e5e5e5;
+  border-radius: 10px;
+  background: #fafafa;
+  overflow-wrap: anywhere;
+}
+.nx-ball-message.is-user { background: #f0e9fa; border-color: #ded0ef; }
+.nx-ball-message.is-progress { background: #f6f6f6; font-family: ui-monospace, monospace; font-size: 11px; }
+.nx-ball-message-role { display: block; margin-bottom: 4px; color: #666; font: 500 11px/1.5 ui-sans-serif, system-ui, sans-serif; }
+.nx-ball-message ul { padding-left: 18px; margin: 6px 0 0; }
+.nx-ball-chat-image { display: block; width: 100%; height: auto; border-radius: 6px; margin-bottom: 8px; }
+.nx-ball-chat-options { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.nx-ball-chat-options button, .nx-ball-chat-compose button {
+  padding: 7px 10px;
+  border: 1px solid #d8c7f3;
+  border-radius: 8px;
+  background: #eee6fa;
+  color: #242424;
+  font: inherit;
+  cursor: pointer;
+}
+.nx-ball-chat button:disabled { opacity: .5; cursor: default; }
+.nx-ball-chat-compose { display: flex; align-items: end; flex: none; gap: 6px; margin: 0; }
+.nx-ball-chat-compose textarea {
+  min-width: 0;
+  width: 100%;
+  min-height: 54px;
+  max-height: 100px;
+  padding: 8px;
+  border: 1px solid #d5d5d5;
+  border-radius: 8px;
+  resize: vertical;
+  background: #fff;
+  color: #242424;
+  font: inherit;
+}
+.nx-ball-chat button:focus-visible, .nx-ball-chat-toggle:focus-visible, .nx-ball-chat textarea:focus-visible { outline: 2px solid #7127bf; outline-offset: 2px; }
+.nx-ball-chat-error { color: #a42b1a; font-size: 12px; }
+.nx-ball-chat-error:empty { display: none; }
+.nx-ball-chat-empty { padding: 12px 4px; color: #666; }
+.nx-ball-live { max-height: 90px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.is-floating.is-chat-open .nx-orb-panel { width: min(320px, calc(100vw - 90px)); }
 
 /* ── floating (PiP) window ── */
 .nx-pip {

@@ -14,7 +14,12 @@ export async function POST(request: Request) {
   form.append("file", file, "speech.webm");
   form.append("model", process.env.GROQ_STT_MODEL || "whisper-large-v3-turbo");
   form.append("language", "en");
-  form.append("prompt", "Nextoris; MentalEdge; Monuments; bengaluru; Portfolio; Wizard AI; Get in touch button.");
+  let vocabulary = "Nextoris";
+  try {
+    const projects = JSON.parse(process.env.NEXTORIS_PROJECTS_JSON || "[]") as { name: string; aliases?: string[] }[];
+    vocabulary = ["Nextoris", ...projects.flatMap((project) => [project.name, ...(project.aliases || [])])].join(", ").slice(0, 600);
+  } catch { /* Use the app name when no project vocabulary is available. */ }
+  form.append("prompt", vocabulary);
   try {
     const response = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
       method: "POST", headers: { Authorization: `Bearer ${key}` }, body: form,

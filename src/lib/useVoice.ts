@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { startSpeechCapture } from "./captureSpeech";
 
 const noopSubscribe = () => () => {};
-const SILENCE_MS = 5_000;
+const FINAL_PAUSE_MS = 800;
+const INTERIM_PAUSE_MS = 2_000;
 const MAX_TURN_MS = 2 * 60_000;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -36,12 +37,11 @@ export function useVoice(onFinal: (text: string, audio?: Promise<Blob | undefine
     let stopped = false;
     const audio = startSpeechCapture();
     let carried = "";
-    let partial = "";
-    let partialIndex = -1;
-    const finals = new Map<number, string>();
+    let hasInterim = false;
+    const segments = new Map<number, string>();
     let quiet: ReturnType<typeof setTimeout> | undefined;
     let restart: ReturnType<typeof setTimeout> | undefined;
-    const transcript = () => [carried, ...[...finals].sort(([a], [b]) => a - b).map(([, text]) => text), partial]
+    const transcript = () => [carried, ...[...segments].sort(([a], [b]) => a - b).map(([, text]) => text)]
       .filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
     const finish = (discard = false) => {
       if (stopped) return;
@@ -68,26 +68,23 @@ export function useVoice(onFinal: (text: string, audio?: Promise<Blob | undefine
       rec.interimResults = true;
       rec.continuous = true;
       rec.onresult = (event: any) => {
+        for (const index of segments.keys()) {
+          if (index >= event.results.length) segments.delete(index);
+        }
+        hasInterim = !!event.results.length && !event.results[event.results.length - 1].isFinal;
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const text: string = event.results[i][0].transcript.trim();
-          if (event.results[i].isFinal) {
-            finals.set(i, text);
-            if (partialIndex === i) { partial = ""; partialIndex = -1; }
-          } else {
-            partial = text;
-            partialIndex = i;
-          }
+          segments.set(i, text);
         }
         setInterim(transcript());
         clearTimeout(quiet);
-        if (transcript()) quiet = setTimeout(finish, SILENCE_MS);
+        if (transcript()) quiet = setTimeout(finish, hasInterim ? INTERIM_PAUSE_MS : FINAL_PAUSE_MS);
       };
       rec.onend = () => {
         if (stopped) return;
         carried = transcript();
-        finals.clear();
-        partial = "";
-        partialIndex = -1;
+        segments.clear();
+        hasInterim = false;
         restart = setTimeout(begin, 250);
       };
       rec.onerror = (event: { error?: string }) => {

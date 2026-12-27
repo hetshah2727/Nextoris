@@ -24,7 +24,7 @@ declare global {
 
 export type SessionPhase = "off" | "connecting" | "on" | "leaving";
 
-const PIP_SIZE = { width: 380, height: 168 };
+const PIP_SIZE = { width: 480, height: 640 };
 
 /** Copies the app's styles into the PiP document so the ball looks identical. */
 function preparePip(win: Window): HTMLElement {

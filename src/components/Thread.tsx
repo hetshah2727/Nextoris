@@ -4,6 +4,7 @@ import { Check, GitBranch, Loader2, Sparkles, Undo2 } from "lucide-react";
 import clsx from "clsx";
 import { useEffect, useRef } from "react";
 import type { ChatItem, Project } from "@/lib/types";
+import type { FeedbackRecords, ResponseRating } from "@/lib/responseLearning";
 import { Logo } from "./Logo";
 
 interface Props {
@@ -15,6 +16,8 @@ interface Props {
   onUndo?: () => void;
   /** Once merged or undone, the result card shows that instead of the buttons. */
   outcome?: "merged" | "undone";
+  feedback: FeedbackRecords;
+  onFeedback: (item: Extract<ChatItem, { kind: "nextoris" }>, rating: ResponseRating) => void;
 }
 
 function NxAvatar() {
@@ -23,7 +26,7 @@ function NxAvatar() {
   );
 }
 
-export function Thread({ items, projects, onAnswer, onReview, onMerge, onUndo, outcome }: Props) {
+export function Thread({ items, projects, onAnswer, onReview, onMerge, onUndo, outcome, feedback, onFeedback }: Props) {
   const end = useRef<HTMLDivElement>(null);
   // braces matter: scrollIntoView returns a Promise in newer browsers, and an
   // effect must not return anything except a cleanup function
@@ -55,7 +58,17 @@ export function Thread({ items, projects, onAnswer, onReview, onMerge, onUndo, o
             return (
               <div key={it.id} className="nx-rise flex gap-3">
                 <NxAvatar />
-                <div className="max-w-[80%] rounded-2xl rounded-tl-md border border-hairline bg-surface px-4 py-2.5 text-body text-label">{it.text}</div>
+                <div className="max-w-[80%] rounded-2xl rounded-tl-md border border-hairline bg-surface px-4 py-2.5 text-body text-label">
+                  <div>{it.text}</div>
+                  {it.responseStyle && <div className="mt-2 flex items-center gap-2 text-micro text-label-3" aria-label="Rate this reply">
+                    <span>Helpful?</span>
+                    {(["helpful", "unhelpful"] as const).map((rating) => <button key={rating} type="button"
+                      aria-pressed={feedback[it.id]?.rating === rating} onClick={() => onFeedback(it, rating)}
+                      className={clsx("rounded-md px-2 py-1", feedback[it.id]?.rating === rating ? "bg-lime text-label" : "bg-surface-3 hover:bg-hover")}>
+                      {rating === "helpful" ? "Yes" : "No"}
+                    </button>)}
+                  </div>}
+                </div>
               </div>
             );
           case "progress":

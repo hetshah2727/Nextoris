@@ -20,6 +20,10 @@ See [`server/ARCHITECTURE.md`](server/ARCHITECTURE.md) for the architecture.
 
 Voice input needs Chrome or Edge, on `localhost` or HTTPS (for remote use: `tailscale serve`).
 
+## Reply feedback
+
+With the built-in Next.js task API, rate eligible Nextoris replies with Yes or No in the main conversation. A per-project contextual bandit uses these ratings to explore and select concise or explanatory replies. Ratings are stored in this browser; Settings can clear them. This changes reply presentation, not model weights or the decision to run a task. Conversation history and shared-page context continue to help interpret the request. The separate Rust backend does not yet support this feedback loop.
+
 For the free-floating agent ball over your other tabs, install the extension in
 [`extension/`](extension/README.md) (Load unpacked, once per browser). Without it,
 the ball floats in a small Picture-in-Picture window instead.

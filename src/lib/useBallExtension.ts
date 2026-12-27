@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ChatItem } from "./types";
 
 /*
   Link to the "Nextoris Ball" Chrome extension (see /extension).
@@ -13,7 +14,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
   Messages go through window.postMessage to the extension's bridge script.
 */
 
-export type BallAction = "mic" | "stop";
+export type BallAction = "mic" | "stop"
+  | { type: "send"; text: string; taskId: string | null }
+  | { type: "answer"; taskId: string; questionId: string; option: string };
 
 export interface BallSnapshot {
   active: boolean;
@@ -21,6 +24,10 @@ export interface BallSnapshot {
   transcript: string;
   tabLabel: string;
   listening: boolean;
+  taskId: string | null;
+  taskTitle: string;
+  items: ChatItem[];
+  busy: boolean;
   /** replaces "Tap to talk" when the wake phrase is being listened for */
   idleLabel?: string;
 }
@@ -28,7 +35,7 @@ export interface BallSnapshot {
 const APP = "nextoris-app";
 const EXT = "nextoris-ext";
 
-export function useBallExtension(onAction: (a: BallAction) => void, onTabInfo?: (title: string, url: string) => void) {
+export function useBallExtension(onAction: (a: BallAction) => void | Promise<boolean>, onTabInfo?: (title: string, url: string) => void) {
   const [present, setPresent] = useState(false);
   // bumped when the extension restarts and asks for the current state again
   const [resync, setResync] = useState(0);
@@ -42,12 +49,28 @@ export function useBallExtension(onAction: (a: BallAction) => void, onTabInfo?: 
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
       if (e.source !== window || e.data?.source !== EXT) return;
-      const d = e.data as { type: string; action?: BallAction };
+      const d = e.data as { type: string; action?: BallAction; requestId?: string };
       if (d.type === "hello") setPresent(true);
       else if (d.type === "resync") {
         setPresent(true);
         setResync((n) => n + 1);
-      } else if (d.type === "action" && (d.action === "mic" || d.action === "stop")) cb.current(d.action);
+      } else if (d.type === "action") {
+        const a = d.action;
+        const valid = a === "mic" || a === "stop" || (a && typeof a === "object" && (
+          (a.type === "send" && typeof a.text === "string" && (a.taskId === null || typeof a.taskId === "string")) ||
+          (a.type === "answer" && typeof a.taskId === "string" && typeof a.questionId === "string" && typeof a.option === "string")
+        ));
+        if (!valid || !a) return;
+        const handle = async () => {
+          try {
+            const ok = await cb.current(a);
+            if (d.requestId) window.postMessage({ source: APP, type: "actionResult", requestId: d.requestId, ok: ok !== false }, location.origin);
+          } catch {
+            if (d.requestId) window.postMessage({ source: APP, type: "actionResult", requestId: d.requestId, ok: false }, location.origin);
+          }
+        };
+        void handle();
+      }
       else if (d.type === "sharedTabInfo") {
         const title = (e.data as { title?: string }).title;
         const url = (e.data as { url?: string }).url || "";

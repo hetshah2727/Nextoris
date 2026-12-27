@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.next
+node_modules
+server/target
+server/data
+.netlify
+.git
+deploy-*.zip

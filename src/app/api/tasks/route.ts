@@ -1,3 +1,4 @@
+import { retrieveVoiceContext } from "@/lib/voiceContext";
 import { connection } from "next/server";
 import { Pool } from "pg";
 import { randomUUID } from "node:crypto";
@@ -51,9 +52,10 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   await connection();
-  let body: { text?: string; projectId?: string; taskId?: string; screenshot?: string; tabLabel?: string; pageUrl?: string };
+  let body: { text?: string; projectId?: string; taskId?: string; screenshot?: string; tabLabel?: string; pageUrl?: string; browserTranscript?: unknown; responseStyle?: unknown };
   try { body = await request.json(); } catch { return Response.json({ error: "Invalid task request." }, { status: 400 }); }
   const text = body.text?.trim();
+  const responseStyle = body.responseStyle === "explanatory" ? "explanatory" : "concise";
   if (!text) return Response.json({ error: "Say or type what to change." }, { status: 400 });
   const projects = configuredProjects();
   const named = projects.find((p) => [p.name, ...(p.aliases || [])].some((name) => name && text.toLowerCase().includes(name.toLowerCase())));
@@ -82,10 +84,22 @@ export async function POST(request: Request) {
     .map((item) => ({ role: item.kind === "user" ? "user" as const : "assistant" as const, content: item.text })) : [];
   const previousId = task?.projectId;
   const suggested = named ?? byUrl ?? (previousId ? projects.find((p) => p.id === previousId) : undefined) ?? projects.find((p) => p.id === body.projectId);
-  const visual = suggested ? await inspectPage(suggested, text, body.screenshot, false, reportedUrl) : undefined;
-  const livePage = suggested ? `${await readLivePage(suggested, reportedUrl, text)}\nGemini visual inspection: ${visual?.reason}` : undefined;
+  const [visual, pageText] = suggested ? await Promise.all([
+    inspectPage(suggested, text, body.screenshot, false, reportedUrl),
+    readLivePage(suggested, reportedUrl, text),
+  ]) : [];
+  const livePage = suggested ? `${pageText}\nGemini visual inspection: ${visual?.reason}` : undefined;
+  const alternate = typeof body.browserTranscript === "string" ? body.browserTranscript.slice(0, 2000) : undefined;
+  const voiceContext = alternate === undefined ? undefined : {
+    browserTranscript: alternate === text ? undefined : alternate,
+    matches: retrieveVoiceContext(text + " " + (alternate === text ? "" : alternate), [
+      ...(suggested ? [suggested.name, ...(suggested.aliases || [])] : []),
+      ...history.slice(-80).reverse().map(turn => turn.content),
+      ...(pageText || "").split(/\n|(?<=[.!?])\s+/).slice(0, 60),
+    ]),
+  };
   let decision;
-  try { decision = await decideNextStep({ text, projects, selectedProjectId: suggested?.id, pageUrl: reportedUrl, livePage, history }); }
+  try { decision = await decideNextStep({ text, projects, selectedProjectId: suggested?.id, pageUrl: reportedUrl, livePage, history, responseStyle, voiceContext }); }
   catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Could not reach the Nextoris agent." }, { status: 503 }); }
   const existingProjectId = task?.projectId;
   const project = named ?? byUrl ?? (existingProjectId ? projects.find((p) => p.id === existingProjectId) : undefined) ?? projects.find((p) => p.id === decision.projectId) ?? suggested;
@@ -102,7 +116,7 @@ export async function POST(request: Request) {
   await saveTask(task);
   await saveItem(task.id, { kind: "user", id: randomUUID(), text, screenshot: body.screenshot, tabLabel: body.tabLabel });
   const estimate = decision.action === "run" && Number.isFinite(decision.estimateMinutes) && !/estim/i.test(decision.reply) ? ` Estimated time: about ${Math.max(1, Math.round(decision.estimateMinutes!))} minutes.` : "";
-  await saveItem(task.id, { kind: "nextoris", id: randomUUID(), text: decision.reply + estimate });
+  await saveItem(task.id, { kind: "nextoris", id: randomUUID(), text: decision.reply + estimate, responseStyle });
   if (!codexPrompt) return Response.json(task, { status: 202 });
   await saveItem(task.id, { kind: "progress", id: randomUUID(), text: `Prompt prepared with ${process.env.GROQ_MODEL || "openai/gpt-oss-20b"}. Sending it to Codex in ${project.name}.`, done: true });
   const currentPage = project.id === suggested?.id ? livePage : await readLivePage(project, reportedUrl, text);

@@ -40,7 +40,7 @@ export type ChatItem =
       screenshot?: string;
       tabLabel?: string;
     }
-  | { kind: "nextoris"; id: string; text: string }
+  | { kind: "nextoris"; id: string; text: string; responseStyle?: import("./responseLearning").ResponseStyle }
   | { kind: "progress"; id: string; text: string; done: boolean }
   | {
       kind: "question";

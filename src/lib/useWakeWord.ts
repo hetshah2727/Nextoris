@@ -5,7 +5,8 @@ import { matchWake } from "./wakeWord";
 import { startSpeechCapture } from "./captureSpeech";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const SILENCE_MS = 5_000;
+const FINAL_PAUSE_MS = 800;
+const INTERIM_PAUSE_MS = 2_000;
 const FIRST_COMMAND_MS = 20_000;
 const CONVERSATION_MS = 2 * 60_000;
 const MAX_TURN_MS = 2 * 60_000;
@@ -42,9 +43,8 @@ export function useWakeWord(opts: {
     let resultCount = 0;
     let wakeResult = -1;
     let carried = "";
-    let partial = "";
-    let partialIndex = -1;
-    const finals = new Map<number, string>();
+    let hasInterim = false;
+    const segments = new Map<number, string>();
     let quiet: ReturnType<typeof setTimeout> | undefined;
     let restart: ReturnType<typeof setTimeout> | undefined;
     let maxTurn: ReturnType<typeof setTimeout> | undefined;
@@ -53,15 +53,14 @@ export function useWakeWord(opts: {
     let reportedError = false;
     let audio = startSpeechCapture();
 
-    const transcript = () => [carried, ...[...finals].sort(([a], [b]) => a - b).map(([, text]) => text), partial]
+    const transcript = () => [carried, ...[...segments].sort(([a], [b]) => a - b).map(([, text]) => text)]
       .filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
     const clearTurn = () => {
       clearTimeout(quiet);
       clearTimeout(maxTurn);
       carried = "";
-      partial = "";
-      partialIndex = -1;
-      finals.clear();
+      hasInterim = false;
+      segments.clear();
       wakeResult = -1;
       turnStarted = 0;
       setActive(false);
@@ -86,7 +85,7 @@ export function useWakeWord(opts: {
     };
     const armQuiet = () => {
       clearTimeout(quiet);
-      if (transcript()) quiet = setTimeout(finish, SILENCE_MS);
+      if (transcript()) quiet = setTimeout(finish, hasInterim ? INTERIM_PAUSE_MS : FINAL_PAUSE_MS);
       else if (turnStarted) quiet = setTimeout(toWake, FIRST_COMMAND_MS);
     };
     const beginTurn = () => {
@@ -106,10 +105,14 @@ export function useWakeWord(opts: {
         reportedError = false;
         setError(null);
         resultCount = event.results.length;
+        for (const index of segments.keys()) {
+          if (index >= event.results.length) segments.delete(index);
+        }
+        hasInterim = !!event.results.length && !event.results[event.results.length - 1].isFinal;
         for (let i = event.resultIndex; i < event.results.length; i++) {
           if (i <= consumedThrough) continue;
           const raw: string = event.results[i][0].transcript;
-          const final: boolean = event.results[i].isFinal;
+
           if (mode === "command" && !turnStarted && Date.now() >= conversationUntil.current) mode = "wake";
           if (mode === "wake") {
             const match = matchWake(raw);
@@ -123,13 +126,7 @@ export function useWakeWord(opts: {
             beginTurn();
           }
           const said = i === wakeResult ? (matchWake(raw)?.command ?? "") : raw.trim();
-          if (final) {
-            finals.set(i, said);
-            if (partialIndex === i) { partial = ""; partialIndex = -1; }
-          } else {
-            partial = said;
-            partialIndex = i;
-          }
+          segments.set(i, said);
         }
         if (turnStarted) {
           setInterim(transcript());
@@ -156,9 +153,8 @@ export function useWakeWord(opts: {
         if (stopped) return;
         // Chrome periodically ends continuous recognition. Preserve this turn across restarts.
         carried = transcript();
-        finals.clear();
-        partial = "";
-        partialIndex = -1;
+        segments.clear();
+        hasInterim = false;
         consumedThrough = -1;
         resultCount = 0;
         wakeResult = -1;

@@ -4,13 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMicLevel } from "@/lib/useMicLevel";
 import { AgentBall, type OrbState } from "./AgentBall";
+import type { BallConversationProps } from "./BallConversation";
 
 // In-app the ball is the whole footprint; panel and bubble are overlays.
 const ORB = 40;
 const SHELL_W = ORB;
 const MARGIN = 28;
 
-interface Props {
+interface Props extends BallConversationProps {
   phase: "connecting" | "on" | "leaving";
   state: OrbState;
   transcript: string;
@@ -99,15 +100,21 @@ export function AgentDock(p: Props) {
   const onOrbClick = useCallback(() => {
     if (suppressClick.current) {
       suppressClick.current = false;
-      return;
+      return false;
     }
-    p.onMic();
-  }, [p]);
+    return true;
+  }, []);
 
   const ball = (floating: boolean) => (
     <AgentBall
       state={p.state}
       transcript={p.transcript}
+      taskId={p.taskId}
+      taskTitle={p.taskTitle}
+      items={p.items}
+      busy={p.busy}
+      onSend={p.onSend}
+      onAnswer={p.onAnswer}
       stream={p.stream}
       tabLabel={p.tabLabel}
       listening={p.listening}

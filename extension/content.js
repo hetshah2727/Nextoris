@@ -98,6 +98,12 @@
     let corner = { right: true, bottom: true };
     let pos = null;
     let beat = 0;
+    let chatOpen = true;
+    let panelOpen = false;
+    let renderedItems = "";
+    let renderedTaskId;
+    let pendingRequest = null;
+    let pendingTimer;
 
     chrome.storage?.local.get("nxCorner").then((r) => {
       if (r?.nxCorner) corner = r.nxCorner;
@@ -108,6 +114,13 @@
       if (msg.type === "show") show(msg.session);
       else if (msg.type === "hide") hide();
       else if (msg.type === "level") els?.orb.style.setProperty("--lvl", Number(msg.v).toFixed(3));
+      else if (msg.type === "actionResult" && msg.requestId === pendingRequest?.id) {
+        if (msg.ok && pendingRequest.type === "send" && els?.draft.value === pendingRequest.text) els.draft.value = "";
+        if (els) els.error.textContent = msg.ok ? "" : "Could not send. Try again; your message is still here.";
+        clearTimeout(pendingTimer);
+        pendingRequest = null;
+        updateComposer();
+      }
     });
     chrome.runtime.sendMessage({ type: "ready" }).catch(() => {});
 
@@ -162,7 +175,7 @@
       dock.innerHTML = `
         <div class="nx-orb-shell">
           <div class="nx-orb-row">
-            <button type="button" class="nx-orb" aria-label="Talk to Nextoris">
+            <button type="button" class="nx-orb" aria-label="Open Nextoris conversation" aria-expanded="false">
               <span class="nx-orb-glow"></span>
               <span class="x-waves"></span>
               <span class="nx-orb-body"><span class="nx-orb-blob"><span class="nx-field"></span></span><span class="nx-orb-face"></span></span>
@@ -179,10 +192,20 @@
                 <span class="x-meta"><span class="x-sub">Sharing</span><span class="x-label"></span></span>
               </div>
               <div class="x-acts">
+                <button type="button" class="nx-ball-chat-toggle" data-chat-toggle aria-expanded="true">Hide conversation</button>
                 <button type="button" class="nx-orb-act" data-act="mic"></button>
                 <button type="button" class="nx-orb-act" data-act="open" title="Open Nextoris">${ICON.open}</button>
                 <button type="button" class="nx-orb-act is-stop" data-act="stop" title="Stop sharing">${ICON.x}</button>
               </div>
+              <section class="nx-ball-chat" aria-label="Task conversation">
+                <p class="nx-ball-chat-title"></p>
+                <div class="nx-ball-chat-log" role="log" aria-label="Task messages" aria-live="polite"></div>
+                <p class="nx-ball-chat-error" role="alert"></p>
+                <form class="nx-ball-chat-compose">
+                  <textarea aria-label="Message Nextoris" placeholder="Reply to this task…" rows="2"></textarea>
+                  <button type="submit">Send</button>
+                </form>
+              </section>
             </div>
           </div>
         </div>`;
@@ -199,11 +222,31 @@
         label: q(".x-label"),
         mic: q('[data-act="mic"]'),
         bubble: null,
+        chat: q(".nx-ball-chat"),
+        chatTitle: q(".nx-ball-chat-title"),
+        chatLog: q(".nx-ball-chat-log"),
+        chatToggle: q("[data-chat-toggle]"),
+        form: q(".nx-ball-chat-compose"),
+        draft: q("textarea"),
+        send: q('[type="submit"]'),
+        error: q(".nx-ball-chat-error"),
       };
+      renderedItems = "";
+      renderedTaskId = undefined;
+      els.chatToggle.addEventListener("click", () => {
+        chatOpen = !chatOpen;
+        updateChatVisibility();
+      });
+      els.form.addEventListener("submit", (e) => { e.preventDefault(); submitMessage(); });
+      els.draft.addEventListener("input", updateComposer);
+      els.draft.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitMessage(); }
+      });
       dock.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => act(b.dataset.act)));
       wireDrag();
       document.documentElement.appendChild(host);
       place(cornerPos());
+      updateChatVisibility();
       addEventListener("resize", onResize);
     }
 
@@ -216,6 +259,114 @@
       els.shell.classList.toggle("panel-left", left);
     }
     const onResize = () => els && place(cornerPos());
+
+    function updateChatVisibility() {
+      els.shell.classList.toggle("is-chat-open", chatOpen);
+      els.shell.classList.toggle("is-panel-open", panelOpen);
+      els.orb.setAttribute("aria-expanded", String(panelOpen));
+      els.orb.setAttribute("aria-label", panelOpen ? "Close Nextoris conversation" : "Open Nextoris conversation");
+      els.chat.hidden = !chatOpen;
+      els.chatToggle.textContent = chatOpen ? "Hide conversation" : "Show conversation";
+      els.chatToggle.setAttribute("aria-expanded", String(chatOpen));
+    }
+
+    function updateComposer() {
+      if (!els) return;
+      els.draft.disabled = !!pendingRequest;
+      els.send.disabled = !!pendingRequest || !!cur?.busy || !els.draft.value.trim();
+      els.send.textContent = pendingRequest ? "Sending…" : "Send";
+      els.draft.placeholder = cur?.busy ? "Task is running…" : "Reply to this task…";
+      els.chatLog.querySelectorAll("[data-answer]").forEach((button) => { button.disabled = !!pendingRequest; });
+    }
+
+    function requestAction(action) {
+      if (pendingRequest) return;
+      const id = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      pendingRequest = { id, type: action.type, text: action.text };
+      els.error.textContent = "";
+      updateComposer();
+      const failed = () => {
+        if (pendingRequest?.id !== id) return;
+        pendingRequest = null;
+        if (els) els.error.textContent = "No confirmation received. Check the conversation before retrying.";
+        updateComposer();
+      };
+      chrome.runtime.sendMessage({ type: "action", action, requestId: id }).catch(failed);
+      pendingTimer = setTimeout(failed, 60000);
+    }
+
+    function submitMessage() {
+      const text = els.draft.value.trim();
+      if (!text || pendingRequest || cur?.busy) return;
+      requestAction({ type: "send", text, taskId: cur?.taskId ?? null });
+    }
+
+    function renderConversation(s) {
+      const changedTask = renderedTaskId !== s.taskId;
+      const signature = JSON.stringify(s.items || []);
+      els.chatTitle.textContent = s.taskTitle || "Task conversation";
+      if (signature !== renderedItems || changedTask) {
+        const log = els.chatLog;
+        const follow = changedTask || log.scrollHeight - log.scrollTop - log.clientHeight < 48;
+        const previousScroll = log.scrollTop;
+        if (changedTask) {
+          els.draft.value = "";
+          els.error.textContent = "";
+        }
+        const fragment = document.createDocumentFragment();
+        const addText = (parent, tag, text, className) => {
+          const node = document.createElement(tag);
+          if (className) node.className = className;
+          node.textContent = text || "";
+          parent.appendChild(node);
+          return node;
+        };
+        if (!s.items?.length) addText(fragment, "p", "Your task conversation will appear here.", "nx-ball-chat-empty");
+        for (const item of s.items || []) {
+          const row = document.createElement("article");
+          row.className = `nx-ball-message is-${item.kind}`;
+          row.dataset.itemId = item.id;
+          addText(row, "span", item.kind === "user" ? "You" : item.kind === "progress" ? item.done ? "Activity · done" : "Activity · working" : "Nextoris", "nx-ball-message-role");
+          if (item.kind === "user" && item.screenshot && /^(https?:|data:image\/)/.test(item.screenshot)) {
+            const image = document.createElement("img");
+            image.className = "nx-ball-chat-image";
+            image.src = item.screenshot;
+            image.alt = `Shared tab: ${item.tabLabel || "Screen context"}`;
+            image.addEventListener("load", () => { if (follow) log.scrollTop = log.scrollHeight; }, { once: true });
+            row.appendChild(image);
+          }
+          addText(row, "p", item.kind === "question" ? item.question : item.kind === "result" ? item.summary : item.text);
+          if (item.kind === "question") {
+            const options = document.createElement("div");
+            options.className = "nx-ball-chat-options";
+            for (const option of item.options) {
+              const button = addText(options, "button", option);
+              button.type = "button";
+              button.disabled = !!item.answeredBy;
+              if (!item.answeredBy) {
+                button.dataset.answer = item.id;
+                button.addEventListener("click", () => requestAction({ type: "answer", taskId: s.taskId, questionId: item.id, option }));
+              }
+            }
+            row.appendChild(options);
+            if (item.answer) addText(row, "p", `Answered by ${item.answeredBy === "nextoris" ? "Nextoris" : "you"}: ${item.answer}`);
+            if (item.reason) addText(row, "p", item.reason);
+          }
+          if (item.kind === "result") {
+            addText(row, "p", item.branch);
+            const files = document.createElement("ul");
+            for (const file of item.files) addText(files, "li", file);
+            row.appendChild(files);
+          }
+          fragment.appendChild(row);
+        }
+        log.replaceChildren(fragment);
+        log.scrollTop = follow ? log.scrollHeight : previousScroll;
+        renderedItems = signature;
+        renderedTaskId = s.taskId;
+      }
+      updateComposer();
+    }
 
     function stagger(text) {
       return [...text]
@@ -243,7 +394,8 @@
       }
       cur.label = label;
       if (prev.state !== state) {
-        els.shell.className = els.shell.className.replace(/\bis-[\w-]+/g, "").trim() + ` is-${state}`;
+        Object.keys(LABELS).forEach((name) => els.shell.classList.remove(`is-${name}`));
+        els.shell.classList.add(`is-${state}`);
         els.face.innerHTML = FACE[state];
         els.waves.innerHTML =
           state === "listening" ? '<span class="nx-orb-wave"></span><span class="nx-orb-wave" style="animation-delay:.95s"></span>' : "";
@@ -254,6 +406,7 @@
       els.mic.innerHTML = s.listening ? ICON.micOff : ICON.mic;
       els.mic.title = s.listening ? "Stop listening" : "Talk";
       els.orb.setAttribute("aria-label", s.listening ? "Stop listening" : "Talk to Nextoris");
+      renderConversation(s);
 
       // transcript bubble above the ball; re-animates when the state changes
       const text = s.transcript || "";
@@ -276,6 +429,9 @@
 
     function hide() {
       clearInterval(beat);
+      panelOpen = false;
+      clearTimeout(pendingTimer);
+      pendingRequest = null;
       if (!els || !host) return;
       els.dock.classList.add("nx-orb-leave");
       els.leaveTimer = setTimeout(() => {
@@ -323,7 +479,8 @@
           suppress = false;
           return;
         }
-        act("mic");
+        panelOpen = !panelOpen;
+        updateChatVisibility();
       });
     }
   }

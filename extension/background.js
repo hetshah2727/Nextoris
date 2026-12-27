@@ -16,6 +16,7 @@ let shownTab = null;
 let hideTimer = null;
 let sharedTabId = null; // the tab picked in the share dialog
 let awaitShared = 0; // until when the next activated tab counts as the shared one
+const pendingActions = new Map();
 
 const injectable = (url) => /^(https?|file):/.test(url || "") && !url.startsWith("https://chromewebstore.google.com");
 
@@ -95,6 +96,12 @@ chrome.runtime.onConnect.addListener((port) => {
       if (session && !wasActive) void noteSharedTab().then(() => reportSharedTab(sharedTabId));
       if (!session) sharedTabId = null;
       sync();
+    } else if (msg.type === "actionResult") {
+      const target = pendingActions.get(msg.requestId);
+      if (target && target.port === port) {
+        pendingActions.delete(msg.requestId);
+        send(target.tabId, { type: "actionResult", requestId: msg.requestId, ok: msg.ok === true });
+      }
     } else if (msg.type === "focusShared") {
       focusTab(sharedTabId);
     } else if (msg.type === "sharedTab") {
@@ -110,6 +117,7 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onDisconnect.addListener(() => {
     if (appPort !== port) return;
     appPort = null;
+    pendingActions.clear();
     // Nextoris closed or reloaded; a short grace period hides a mere reconnect
     hideTimer = setTimeout(() => {
       session = null;
@@ -129,6 +137,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // the shown tab navigated: draw the ball on the new page
     send(shownTab, { type: "show", session });
   } else if (msg.type === "action") {
+    if (sender.tab?.id !== shownTab) return;
     if (msg.action === "open" && appTabId != null) {
       chrome.tabs.get(appTabId, (tab) => {
         if (chrome.runtime.lastError || !tab) return;
@@ -136,7 +145,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         chrome.windows.update(tab.windowId, { focused: true });
       });
     } else {
-      appPort?.postMessage({ type: "action", action: msg.action });
+      if (msg.requestId && typeof msg.requestId === "string" && appPort) {
+        pendingActions.set(msg.requestId, { tabId: sender.tab.id, port: appPort });
+      }
+      appPort?.postMessage({ type: "action", action: msg.action, requestId: msg.requestId });
     }
   }
   // "beat" messages only keep this worker awake while the ball is on screen

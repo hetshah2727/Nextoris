@@ -47,3 +47,9 @@ nextoris.projects.json
 # rust server
 /server/target/
 /server/data/
+
+# Netlify local project link
+.netlify/
+
+# Vercel local project link
+.vercel/

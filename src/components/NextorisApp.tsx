@@ -20,8 +20,10 @@ import { PreviewPanel } from "./PreviewPanel";
 import { Sidebar } from "./Sidebar";
 import { Thread } from "./Thread";
 import { Toast, type ToastData } from "./Toast";
+import { chooseResponseStyle, type FeedbackRecords, type ResponseRating } from "@/lib/responseLearning";
 
 const USER_NAME = process.env.NEXT_PUBLIC_NEXTORIS_USER_NAME || "there";
+const EMPTY_CHAT: ChatItem[] = [];
 
 function greeting() {
   const h = new Date().getHours();
@@ -75,9 +77,33 @@ export default function NextorisApp() {
   // one conversation per task; the thread shows the open task's chat
   const [chats, setChats] = useState<Record<string, ChatItem[]>>({});
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [sharedTaskId, setSharedTaskId] = useState<string | null>(null);
   const items = (activeTaskId && chats[activeTaskId]) || [];
   const [previewOpen, setPreviewOpen] = useState(false);
   const [toast, setToast] = useState<ToastData | null>(null);
+  const [feedback, setFeedback] = useState<FeedbackRecords>({});
+
+  useEffect(() => {
+    const timer = setTimeout(() => { try {
+      const saved = JSON.parse(localStorage.getItem("nextoris-response-feedback-v1") || "{}");
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+        setFeedback(Object.fromEntries(Object.entries(saved).filter(([, value]) => {
+          if (!value || typeof value !== "object") return false;
+          const entry = value as Record<string, unknown>;
+          return typeof entry.projectId === "string" && (entry.style === "concise" || entry.style === "explanatory") && (entry.rating === "helpful" || entry.rating === "unhelpful");
+        })) as FeedbackRecords);
+      }
+    } catch { /* Learning is optional if browser storage is unavailable. */ } }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const rateReply = (item: Extract<ChatItem, { kind: "nextoris" }>, rating: ResponseRating) => {
+    if (!activeTask || !item.responseStyle) return;
+    const updated = { ...feedback, [item.id]: { projectId: activeTask.projectId, style: item.responseStyle, rating } };
+    setFeedback(updated);
+    try { localStorage.setItem("nextoris-response-feedback-v1", JSON.stringify(updated)); }
+    catch { setToast({ variant: "dark", title: "Feedback not saved", body: "Browser storage is unavailable. This rating will only last until you refresh.", action: { label: "OK", onClick: () => setToast(null) } }); }
+  };
 
   const [flash, setFlash] = useState<"done" | "needs-you" | null>(null);
   const [lastCommand, setLastCommand] = useState("");
@@ -198,13 +224,14 @@ export default function NextorisApp() {
   }, []);
 
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, conversationTaskId: string | null = activeTaskId, browserTranscript?: string) => {
       if (!backendEnabled) {
         showError("Nextoris server is offline", new Error("Connect the backend to start a project task."));
-        return;
+        return false;
       }
       // a message inside an open task's chat continues that task, unless it names another project
-      const open = activeTaskId ? tasks.find((t) => t.id === activeTaskId) : undefined;
+      const open = conversationTaskId ? tasks.find((t) => t.id === conversationTaskId) : undefined;
+      if (conversationTaskId && !open) return false;
       const completing = isTaskCompletion(text);
       const named = completing ? undefined : detectProject(text, projects);
       const bySharedUrl = !completing && session.pageUrl ? projects.find((p) => matchesProjectUrl(p, session.pageUrl)) : undefined;
@@ -212,12 +239,12 @@ export default function NextorisApp() {
       const target = named ?? bySharedUrl ?? (cont ? projects.find((p) => p.id === cont.projectId) : undefined) ?? project;
       if (!target?.id) {
         showError("Choose a project", new Error("Select a configured project before starting a task."));
-        return;
+        return false;
       }
       if (cont?.status === "running") {
         if (session.phase === "on") speakReply(`I'm still working on ${target.name}. I'll tell you when it's done.`);
         else setToast({ variant: "dark", title: "Task is running", body: `Nextoris is still working on ${target.name}.`, action: { label: "OK", onClick: () => setToast(null) } });
-        return;
+        return false;
       }
       if (target.id !== projectId) setProjectId(target.id);
       setView("home");
@@ -236,10 +263,13 @@ export default function NextorisApp() {
           screenshot,
           tabLabel: screenshot ? session.tabLabel : undefined,
           pageUrl: session.pageUrl || undefined,
+          browserTranscript,
+          responseStyle: chooseResponseStyle(feedback, target.id),
         });
         setProjectId(t.projectId);
         setTasks((ts) => (ts.some((x) => x.id === t.id) ? ts.map((x) => (x.id === t.id ? t : x)) : [t, ...ts]));
         setActiveTaskId(t.id);
+        setSharedTaskId(t.id);
         try {
           const { items: updatedItems } = await backend.task(t.id);
           setChats((chats) => ({ ...chats, [t.id]: updatedItems }));
@@ -251,13 +281,15 @@ export default function NextorisApp() {
         } catch {
           if (session.phase === "on") speakReply("Your request was sent. I'm working on it.");
         }
+        return true;
       } catch (e) {
         showError("Couldn't start that", e);
         if (session.phase === "on") speakReply("I couldn't start that. Open Nextoris for details.");
+        return false;
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [projects, project, projectId, tasks, activeTaskId, session.phase, session.tabLabel, session.pageUrl, session.captureFrame, speakReply],
+    [projects, project, projectId, tasks, activeTaskId, feedback, session.phase, session.tabLabel, session.pageUrl, session.captureFrame, speakReply],
   );
 
   const sendVoice = useCallback(async (browserText: string, audio?: Promise<Blob | undefined>) => {
@@ -270,7 +302,7 @@ export default function NextorisApp() {
           const form = new FormData();
           form.append("audio", blob, "speech.webm");
           const base = process.env.NEXT_PUBLIC_NEXTORIS_BASE_PATH || "";
-          const response = await fetch(`${base}/api/transcribe`, { method: "POST", body: form, signal: AbortSignal.timeout(30_000) });
+          const response = await fetch(`${base}/api/transcribe/`, { method: "POST", body: form, signal: AbortSignal.timeout(3_000) });
           if (response.ok) {
             const result = await response.json() as { text?: string };
             const improved = result.text?.trim() || "";
@@ -280,14 +312,22 @@ export default function NextorisApp() {
         }
       } catch { /* Chrome's transcript remains available if recording or Groq fails. */ }
     }
-    try { await send(text); } finally { setTranscribing(false); }
-  }, [send]);
+    try { await send(text, activeTaskId ?? (session.phase === "on" ? sharedTaskId : null), browserText); } finally { setTranscribing(false); }
+  }, [send, activeTaskId, session.phase, sharedTaskId]);
 
-  const answer = (questionId: string, option: string) => {
-    if (!activeTaskId) return;
+  const answer = async (questionId: string, option: string, taskId = activeTaskId) => {
+    if (!taskId) return false;
     setToast(null);
     setFlash(null);
-    backend.answer(activeTaskId, questionId, option).catch((e) => showError("Couldn't send the answer", e));
+    try {
+      await backend.answer(taskId, questionId, option);
+      const { items } = await backend.task(taskId);
+      setChats((c) => ({ ...c, [taskId]: items }));
+      return true;
+    } catch (e) {
+      showError("Couldn't send the answer", e);
+      return false;
+    }
   };
 
   const newChat = () => {
@@ -311,6 +351,7 @@ export default function NextorisApp() {
   const openChat = (t: Task) => {
     setChatFrom(view);
     setActiveTaskId(t.id);
+    setSharedTaskId(t.id);
     setProjectId(t.projectId);
     setView("home");
     backend
@@ -395,7 +436,12 @@ export default function NextorisApp() {
   const ball = useBallExtension(
     (a) => {
       if (a === "stop") stopAgent();
-      else if (session.phase === "on") toggleVoice();
+      else if (a === "mic" && session.phase === "on") toggleVoice();
+      else if (typeof a === "object") {
+        if (session.phase !== "on") return Promise.resolve(false);
+        if (a.type === "send") return send(a.text, a.taskId);
+        return answer(a.questionId, a.option, a.taskId);
+      }
     },
     (title, url) => { session.setTabLabel(title); session.setPageUrl(url); },
   );
@@ -441,6 +487,10 @@ export default function NextorisApp() {
     ? wake.error ? "Microphone unavailable — open Nextoris" : wake.listening ? "Say “Hey Nextoris”" : "Starting microphone…"
     : undefined;
   const { present: ballPresent, resync: ballResync, sendState: sendBallState } = ball;
+  // Keep the shared task available even when the main app returns to Home.
+  const ballTaskId = activeTaskId ?? sharedTaskId;
+  const ballTask = tasks.find((t) => t.id === ballTaskId);
+  const ballItems = (ballTaskId && chats[ballTaskId]) || EMPTY_CHAT;
   useEffect(() => {
     ballPresentRef.current = ballPresent;
   }, [ballPresent]);
@@ -453,8 +503,12 @@ export default function NextorisApp() {
       tabLabel: session.tabLabel,
       listening: hearing,
       idleLabel,
+      taskId: ballTaskId,
+      taskTitle: ballTask?.prompt ?? "Task conversation",
+      items: ballItems,
+      busy: ballTask?.status === "running",
     });
-  }, [ballPresent, ballResync, sendBallState, session.phase, orbState, orbTranscript, session.tabLabel, hearing, idleLabel]);
+  }, [ballPresent, ballResync, sendBallState, session.phase, orbState, orbTranscript, session.tabLabel, hearing, idleLabel, ballTaskId, ballTask, ballItems]);
 
   const inChat = items.length > 0;
   const crumb = { home: "Home", projects: "Projects", tasks: "Tasks", settings: "Settings" }[view];
@@ -520,6 +574,8 @@ export default function NextorisApp() {
                       onMerge={() => review("merge")}
                       onUndo={() => review("undo")}
                       outcome={activeTask?.outcome}
+                      feedback={feedback}
+                      onFeedback={rateReply}
                     />
                   ) : (
                     <div className="mx-auto flex max-w-[1400px] flex-col gap-8">
@@ -594,6 +650,16 @@ export default function NextorisApp() {
                         </button>
                       )}
                     </div>
+                    <div className="nx-card flex items-center gap-4">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-body font-medium text-label">Reply feedback</div>
+                        <div className="text-note text-label-3">Ratings help Nextoris choose how much detail to include. They stay in this browser and are kept separate for each project.</div>
+                      </div>
+                      <button type="button" className="nx-btn-outline shrink-0" disabled={!Object.keys(feedback).length} onClick={() => {
+                        try { localStorage.removeItem("nextoris-response-feedback-v1"); setFeedback({}); }
+                        catch { setToast({ variant: "dark", title: "Couldn't clear feedback", body: "Browser storage is unavailable.", action: { label: "OK", onClick: () => setToast(null) } }); }
+                      }}>Clear feedback</button>
+                    </div>
                     <div className="nx-card text-note text-label-3">Project registry, Claude connection and voice settings come in the next phase.</div>
                   </div>
                 )}
@@ -618,6 +684,12 @@ export default function NextorisApp() {
           phase={session.phase}
           state={orbState}
           transcript={orbTranscript}
+          taskId={ballTaskId}
+          taskTitle={ballTask?.prompt ?? "Task conversation"}
+          items={ballItems}
+          busy={ballTask?.status === "running"}
+          onSend={(text) => send(text, ballTaskId)}
+          onAnswer={(questionId, option) => answer(questionId, option, ballTaskId)}
           stream={session.stream}
           tabLabel={session.tabLabel}
           listening={hearing}

@@ -2,8 +2,9 @@
 
 import { ArrowUpRight, Check, Mic, MicOff, PictureInPicture2, Minimize2, Puzzle, X } from "lucide-react";
 import clsx from "clsx";
-import { useEffect, useRef, type Ref } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { LogoGlyph } from "./Logo";
+import { BallConversation, type BallConversationProps } from "./BallConversation";
 
 export type OrbState = "connecting" | "idle" | "listening" | "thinking" | "done" | "needs-you";
 
@@ -87,7 +88,7 @@ function TabThumb({ stream }: { stream: MediaStream | null }) {
   );
 }
 
-export interface AgentBallProps {
+export interface AgentBallProps extends BallConversationProps {
   state: OrbState;
   transcript: string;
   stream: MediaStream | null;
@@ -101,7 +102,7 @@ export interface AgentBallProps {
   side: "left" | "right";
   orbRef: Ref<HTMLButtonElement>;
   onOrbPointerDown?: (e: React.PointerEvent<HTMLButtonElement>) => void;
-  onOrbClick: () => void;
+  onOrbClick: () => boolean;
   onMic: () => void;
   onFloat: () => void;
   onDock: () => void;
@@ -113,9 +114,11 @@ export interface AgentBallProps {
 }
 
 export function AgentBall({ orbRef, ...p }: AgentBallProps) {
+  const [chatOpen, setChatOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(false);
   const showBubble = !p.floating && !!p.transcript;
   return (
-    <div className={clsx("nx-orb-shell", `is-${p.state}`, p.floating && "is-floating", p.side === "left" && "panel-left")}>
+    <div className={clsx("nx-orb-shell", `is-${p.state}`, chatOpen && "is-chat-open", panelOpen && "is-panel-open", p.floating && "is-floating", p.side === "left" && "panel-left")}>
       {showBubble && (
         <div className="nx-orb-bubble" key={p.state}>
           {p.transcript}
@@ -126,9 +129,10 @@ export function AgentBall({ orbRef, ...p }: AgentBallProps) {
           ref={orbRef}
           type="button"
           className="nx-orb"
-          aria-label={p.listening ? "Stop listening" : "Talk to Nextoris"}
+          aria-label={panelOpen ? "Close Nextoris conversation" : "Open Nextoris conversation"}
+          aria-expanded={panelOpen}
           onPointerDown={p.onOrbPointerDown}
-          onClick={p.onOrbClick}
+          onClick={() => { if (p.onOrbClick()) setPanelOpen((open) => !open); }}
         >
           <span className="nx-orb-glow" />
           {p.state === "listening" && (
@@ -160,7 +164,7 @@ export function AgentBall({ orbRef, ...p }: AgentBallProps) {
               <StaggerText text={p.state === "idle" && p.idleLabel ? p.idleLabel : LABELS[p.state]} />
             </span>
           </div>
-          {p.floating && p.transcript && <p className="line-clamp-2 text-micro text-label-2">{p.transcript}</p>}
+          {p.floating && p.transcript && <p className="nx-ball-live">{p.transcript}</p>}
           {p.onGoToTab && p.stream ? (
             <button type="button" onClick={p.onGoToTab} className="nx-orb-share is-link" title="Go to the shared tab">
               <TabThumb stream={p.stream} />
@@ -182,6 +186,9 @@ export function AgentBall({ orbRef, ...p }: AgentBallProps) {
             </div>
           )}
           <div className="flex gap-1.5">
+            <button type="button" className="nx-ball-chat-toggle" aria-expanded={chatOpen} onClick={() => setChatOpen((open) => !open)}>
+              {chatOpen ? "Hide conversation" : "Show conversation"}
+            </button>
             <button type="button" className="nx-orb-act" onClick={p.onMic} disabled={!p.stream} title={p.listening ? "Stop listening" : "Talk"}>
               {p.listening ? <MicOff size={15} /> : <Mic size={15} />}
             </button>
@@ -200,6 +207,7 @@ export function AgentBall({ orbRef, ...p }: AgentBallProps) {
               <X size={15} />
             </button>
           </div>
+          {chatOpen && <BallConversation key={p.taskId ?? "new"} {...p} />}
           {p.onInstall && !p.floating && (
             <button type="button" className="nx-orb-install" onClick={p.onInstall}>
               <Puzzle size={14} /> Install extension to float it
