@@ -14,6 +14,19 @@ function pageUrl(project: Project, value: string, base?: string): string | undef
   } catch { return; }
 }
 
+function relevantText(text: string, words: string[]): string {
+  const chunks = text.match(/.{1,900}(?:\s|$)/g) || [text];
+  const terms = [...new Set(words)].filter(word => word.length >= 4).slice(0, 40);
+  const ranked = chunks.map((chunk, index) => ({
+    index,
+    text: chunk.trim(),
+    score: terms.filter(word => chunk.toLowerCase().includes(word)).length,
+  }));
+  const selected = new Set([0, ...ranked.filter(chunk => chunk.score > 0)
+    .sort((a, b) => b.score - a.score || a.index - b.index).slice(0, 5).map(chunk => chunk.index)]);
+  return ranked.filter(chunk => selected.has(chunk.index)).map(chunk => chunk.text).join("\n...\n");
+}
+
 async function readDocument(project: Project, url: string, signal: AbortSignal): Promise<{ html: string; url: string }> {
   for (let redirects = 0; redirects < 4; redirects++) {
     const response = await fetch(url, { signal, headers: { Accept: "text/html" }, cache: "no-store", redirect: "manual" });
@@ -66,7 +79,7 @@ export async function readLivePage(project: Project, reportedUrl?: string, reque
       const document = await readDocument(project, url, signal);
       const html = document.html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
       const title = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim() || "Untitled";
-      const visible = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 2500);
+      const visible = relevantText(html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(), words);
       pages.push(`Page: ${document.url}\nTitle: ${title}\nText: ${visible}`);
       for (const match of html.matchAll(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
         const href = pageUrl(project, match[1], document.url);
